@@ -18,7 +18,15 @@
 </p>
 
 <p align="center">
-  <img src="docs/cover.png" alt="A Claude Code session in iTerm with the band above the prompt and the Threads tab open" width="880">
+  <img src="docs/cover-s.png" alt="The whatcha-doing band in size S: one Now row above the prompt, with the Threads, Summary and Artifacts tabs" width="880">
+</p>
+
+<p align="center">
+  <img src="docs/cover-m.png" alt="The band in size M: the Now row and the thread list with test results and times, above the prompt" width="880">
+</p>
+
+<p align="center">
+  <img src="docs/cover-l.png" alt="The band in size L: the Now row and the full Threads timeline with each thread's turn summary, above the prompt" width="880">
 </p>
 
 ## Why whatcha-doing
@@ -34,7 +42,7 @@ You keep many Claude Code tabs open, and they often do similar jobs. After a whi
 
 ---
 
-**Threads** is the main tab, shown in the cover above. Your prompts form a timeline of threads, newest at the bottom. Under each one are Claude's tasks, plan steps and your later prompts, and after each reply one dim line says what the turn did (`⎿ 3 files changed · 1 commit · took 2m 11s`). Three columns on the right hold ↻ (sum up that prompt again), that turn's tests (`18 ✓ Pass`, `4✓ 1✗`) and the time of each row.
+**Threads** is the main tab, shown in the M and L covers above. Your prompts form a timeline of threads, newest at the bottom. Under each one are Claude's tasks, plan steps and your later prompts, and after each reply one dim line says what the turn did (`⎿ 3 files changed · 1 commit · took 2m 11s`). Three columns on the right hold ↻ (sum up that prompt again), that turn's tests (`18 ✓ Pass`, `4✓ 1✗`) and the time of each row.
 
 ---
 
