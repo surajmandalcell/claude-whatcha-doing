@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Make the README images from the raw window captures in docs/src/.
 #   docs/src/<name>.png -> docs/<name>.png  (window and shadow on transparent)
-#   docs/src/collapsed.png -> docs/cover-s.png, docs/src/threads-m.png -> docs/cover-m.png,
+#   docs/src/threads-s.png -> docs/cover-s.png, docs/src/threads-m.png -> docs/cover-m.png,
 #   docs/src/threads.png -> docs/cover-l.png (the band and the rows above it, on the wallpaper, 28 px corners)
 # A capture is one terminal window: on a light background, or with alpha
 # (`screencapture -o -l <window id> docs/src/<name>.png`). Run: zsh scripts/readme-images.zsh
@@ -15,16 +15,18 @@ trap 'rm -rf -- "$tmp"' EXIT
 # Cover sources: the capture name, the image it makes, and the capture row where the cut starts
 # (20 px above the "✻ Cooked for Ns" line, so the line sits near the top like the reference cover).
 # shortcut: the crop rows are fixed per capture; re-measure all three after a retake or a layout change.
-typeset -A cover_name=( threads cover-l threads-m cover-m collapsed cover-s )
-typeset -A cover_top=( threads 548 threads-m 580 collapsed 692 )
+typeset -A cover_name=( threads cover-l threads-m cover-m threads-s cover-s )
+typeset -A cover_top=( threads 900 threads-m 1060 threads-s 1172 )
 cover_bottom=44   # wallpaper under the window, in capture pixels
 
 # Cut the window out of a capture: the box of the dark pixels, with round corners.
 window() {
   # A capture with alpha (screencapture -o) already has the window's own round corners: keep them,
   # since flattening on white leaves a white fringe outside the real corner.
+  # macOS draws a light gray outline on the corner pixels (alpha below 1); paint them the terminal
+  # background (#181818), or they show as a white rim on the wallpaper.
   if [[ $(magick "$1" -format '%[opaque]' info:) == False ]]; then
-    magick "$1" -trim +repage "$2"; return
+    magick "$1" -trim +repage -channel RGB -fx 'a<1 ? 24/255 : u' +channel "$2"; return
   fi
   # The white border keeps -trim from eating dark rows that touch the edge, like a title bar.
   magick "$1" -background white -flatten -bordercolor white -border 1 "$tmp/base.png"
@@ -70,8 +72,8 @@ make_cover() {
 for src in docs/src/*.png; do
   name=${src:t:r}
   [[ -n ${cover_name[$name]} ]] && make_cover "$src" ${cover_top[$name]} "docs/${cover_name[$name]}.png"
-  # The full window with its own shadow, for the pages of the README; threads and threads-m only make covers.
-  [[ $name == threads || $name == threads-m ]] && continue
+  # The full window with its own shadow, for the pages of the README; the threads captures only make covers.
+  [[ $name == threads || $name == threads-m || $name == threads-s ]] && continue
   window "$src" "$tmp/w.png"
   shadow "$tmp/w.png" 45x16+0+10 "$tmp/ws.png"
   magick "$tmp/ws.png" -strip "docs/$name.png"
