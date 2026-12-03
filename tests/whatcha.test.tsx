@@ -3,7 +3,7 @@ import type { On } from 'claude-code'
 
 import { isQuietExit, DEMO_REPLY, demoObserved, planSteps, sentLabel, threadName, parseSummary, short, snippet, SUMMARY_SYSTEM, summaryInput, summaryPrompt, titleOf, testResult, isEngineText, dropEngineText, isTestCommand, noticeOf, onNotice, promptLine, promptSum, gistWords, sumSystem, daysAgo } from '../hooks/observe'
 import { bodyCap, ICONS, safeHref, testCell } from '../hooks/register'
-import { keeper, MODELS } from '../hooks/local'
+import { complete, keeper, MODELS, startServer } from '../hooks/local'
 
 // The Nerd Font robot (gists), person (prompts as typed) and cog (Settings).
 const { ai: AI, me: ME, cog: COG } = ICONS.nf
@@ -1243,9 +1243,9 @@ test('keep hot: one server, stopped 5 min after the last call, at once on demand
     await new Promise(r => setTimeout(r, 0))
   }
   const log: string[] = []
-  const io = { after, start: async (id: string) => (log.push(`start ${id}`), { port: 1, stop: () => void log.push(`stop ${id}`) }) }
+  const io = { after, start: async (id: string) => (log.push(`start ${id}`), { port: 1, key: 'k', stop: () => void log.push(`stop ${id}`) }) }
   const k = keeper()
-  const call = (id: string, keep: number) => k.use(id, keep, io, async port => port)
+  const call = (id: string, keep: number) => k.use(id, keep, io, async up => up.port)
   const MIN = 60_000
   expect(await call('qwen', 5 * MIN)).toBe(1)
   await call('qwen', 5 * MIN)
@@ -1270,4 +1270,38 @@ test('keep hot: one server, stopped 5 min after the last call, at once on demand
   k.stop()
   await tick(0)
   expect(log.at(-1)).toBe('stop qwen')
+})
+
+test('local server: a fresh key per start; a stranger on the port (401 on /v1/models) or a dead child never gets a prompt', async () => {
+  const p = { os: 'linux' as const, arch: 'x64' as const, cache: '/c' }
+  const host = (ours: boolean, isDead = false) => {
+    let argv: string[] = []
+    const seen: (string | undefined)[] = []
+    const h = {
+      run: async () => ({ exitCode: 0, stdout: '' }),
+      spawn: (a: string[]) => {
+        argv = a
+        return (async function* () { if (!isDead) await new Promise(() => {}) })() as AsyncGenerator<{ stream: string; text: string }, unknown>
+      },
+      fetch: async (url: string, init?: { headers?: Record<string, string> }) => {
+        seen.push(init?.headers?.authorization)
+        const key = argv[argv.indexOf('--api-key') + 1]
+        const ok = url.endsWith('/health') || (ours && init?.headers?.authorization === `Bearer ${key}`)
+        return { ok, text: url.includes('chat') ? JSON.stringify({ choices: [{ message: { content: '<think></think>fix the band' } }] }) : '' }
+      },
+      size: async () => 0,
+      sleep: async () => {},
+    }
+    return { h, seen, argv: () => argv }
+  }
+  const a = host(true)
+  const up = (await startServer(a.h, p, MODELS[0]!))!
+  expect(a.argv()).toContain('--api-key')
+  expect(up.key).toBe(a.argv()[a.argv().indexOf('--api-key') + 1])
+  expect(await complete(a.h, up, MODELS[0]!, 'sys', 'hi')).toBe('fix the band')
+  expect(a.seen.every(x => x === `Bearer ${up.key}`)).toBe(true)
+  const b = host(true)
+  expect((await startServer(b.h, p, MODELS[0]!))!.key).not.toBe(up.key)
+  expect(await startServer(host(false).h, p, MODELS[0]!)).toBeUndefined()
+  expect(await startServer(host(true, true).h, p, MODELS[0]!)).toBeUndefined() // the child exits at once
 })

@@ -554,7 +554,7 @@ async function refreshHave($: EngineInterface): Promise<void> {
 function localAsk($: EngineInterface, m: LocalModel, s: Settings, system: string, text: string, maxTokens: number): Promise<string | undefined> {
   const h = localHost($)
   const io = { start: () => startServer(h, plat, m), after: (ms: number, f: () => void) => $.clock.after(ms, f) }
-  return hot.use(m.id, keepMs(s), io, port => localComplete(h, port, m, system, text, maxTokens))
+  return hot.use(m.id, keepMs(s), io, up => localComplete(h, up, m, system, text, maxTokens))
 }
 
 /** The Summary's model call: Haiku, or the local model ("Local (experimental)"), whose reply goes through the same parser. */
