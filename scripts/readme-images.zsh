@@ -1,81 +1,46 @@
 #!/bin/zsh
 # Make the README images from the raw window captures in docs/src/.
-#   docs/src/<name>.png -> docs/<name>.png  (window and shadow on transparent)
-#   docs/src/threads-s.png -> docs/cover-s.png, docs/src/threads-m.png -> docs/cover-m.png,
-#   docs/src/threads.png -> docs/cover-l.png (the band and the rows above it, on the wallpaper, 28 px corners)
-# A capture is one terminal window: on a light background, or with alpha
+# Each image is only the band: from its status row down to the prompt box under it, cut out of the
+# capture as a card with round corners and a soft shadow, on the wallpaper.
+#   docs/src/threads-m.png -> docs/cover-m.png, docs/src/threads.png -> docs/cover-l.png,
+#   docs/src/<name>.png -> docs/<name>.png for the rest.
+# A capture is one iTerm window, 128 columns x 44 rows of 16 px, in demo mode (`/whatcha demo`)
 # (`screencapture -o -l <window id> docs/src/<name>.png`). Run: zsh scripts/readme-images.zsh
 set -e
 cd "${0:A:h}/.."
 wall=${WALLPAPER:-$HOME/Pictures/local_wallpapers_gradients/Fractal Maze - 20.jpg}
-radius=10   # macOS window corner, in capture pixels
+bg='#181818'   # the terminal background
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 
-# Cover sources: the capture name, the image it makes, and the capture row where the cut starts
-# (20 px above the "✻ Cooked for Ns" line, so the line sits near the top like the reference cover).
-# shortcut: the crop rows are fixed per capture; re-measure all three after a retake or a layout change.
-typeset -A cover_name=( threads cover-l threads-m cover-m threads-s cover-s )
-typeset -A cover_top=( threads 900 threads-m 1060 threads-s 1172 )
-cover_bottom=44   # wallpaper under the window, in capture pixels
-
-# Cut the window out of a capture: the box of the dark pixels, with round corners.
-window() {
-  # A capture with alpha (screencapture -o) already has the window's own round corners: keep them,
-  # since flattening on white leaves a white fringe outside the real corner.
-  # macOS draws a light gray outline on the corner pixels (alpha below 1); paint them the terminal
-  # background (#181818), or they show as a white rim on the wallpaper.
-  if [[ $(magick "$1" -format '%[opaque]' info:) == False ]]; then
-    magick "$1" -trim +repage -channel RGB -fx 'a<1 ? 24/255 : u' +channel "$2"; return
-  fi
-  # The white border keeps -trim from eating dark rows that touch the edge, like a title bar.
-  magick "$1" -background white -flatten -bordercolor white -border 1 "$tmp/base.png"
-  local box=$(magick "$tmp/base.png" -colorspace gray -threshold 50% -format %@ info:)
-  magick "$tmp/base.png" -crop "$box" +repage -write "$tmp/win.png" null:
-  local w=$(magick identify -format %w "$tmp/win.png") h=$(magick identify -format %h "$tmp/win.png")
-  magick "$tmp/win.png" -alpha set \
-    \( -size ${w}x${h} xc:black -fill white -draw "roundrectangle 0,0 $((w-1)),$((h-1)) $radius,$radius" -alpha off \) \
-    -compose CopyOpacity -composite "$2"
-}
-
-# Soft drop shadow under the window, on transparent.
-shadow() {
-  magick "$1" \( +clone -background black -shadow "$2" \) +swap -background none -layers merge +repage "$3"
-}
-
-# One wallpaper strip for all three covers, cropped from the top, so stacked covers show one continuous wallpaper.
-# Width: the window plus 5% of it on each side. Height: the tallest cover.
-window docs/src/threads.png "$tmp/w.png"
-w=$(magick identify -format %w "$tmp/w.png") h=$(magick identify -format %h "$tmp/w.png")
-cw=$((w * 110 / 100)) mx=$(( (w * 110 / 100 - w) / 2 ))
-tallest=$((h - ${${(on)cover_top}[1]} + cover_bottom))
-magick "$wall" -resize "${cw}x${tallest}^" -gravity north -extent "${cw}x${tallest}" "$tmp/wall.png"
-
-# A cover: the window from row $2 down (top edge cut flat, bottom corners kept) on the wallpaper with a shadow.
-make_cover() {
-  local src=$1 top=$2 out=$3 ch
-  window "$src" "$tmp/c.png"
-  ch=$(( $(magick identify -format %h "$tmp/c.png") - top ))
-  magick "$tmp/c.png" -crop "${w}x${ch}+0+${top}" +repage "$tmp/cut.png"
-  # Shadow: the window's outline, blurred, 60% black, 14 px lower, drawn under the window.
-  magick "$tmp/cut.png" -channel RGB -evaluate set 0 +channel -bordercolor none -border 120 \
-    -channel A -blur 0x22 -evaluate multiply 0.6 +channel "$tmp/sh.png"
-  local total=$((ch + cover_bottom))
-  magick "$tmp/wall.png" -crop "${cw}x${total}+0+0" +repage \
-    "$tmp/sh.png" -geometry +$((mx - 120))+$((14 - 120)) -composite \
-    "$tmp/cut.png" -geometry +${mx}+0 -composite \
-    -alpha set \( -size ${cw}x${total} xc:black -fill white -draw "roundrectangle 0,0 $((cw-1)),$((total-1)) 28,28" -alpha off \) \
-    -compose CopyOpacity -composite -strip "$out"
-  echo "$out"
-}
+# The capture row where the cut starts: 10 px above the band's status row (terminal row r starts at 48 + 16 (r - 1)).
+# shortcut: the crop rows are fixed per capture; re-measure them after a retake or a layout change.
+typeset -A top=( threads-m 502 threads 390 summary 390 artifacts 502 settings 390 collapsed 630 minimized 630 )
+typeset -A out=( threads-m cover-m threads cover-l )
+bottom=720          # just under the prompt box's lower rule (y 712); the status line starts at 720
+left=4 right=1042   # column 1 starts at x 14; x 1042 is tmux's edge line past column 128
+pad=6               # terminal background added on the right, so both sides have 10 px
+margin=32           # wallpaper around the card
 
 for src in docs/src/*.png; do
   name=${src:t:r}
-  [[ -n ${cover_name[$name]} ]] && make_cover "$src" ${cover_top[$name]} "docs/${cover_name[$name]}.png"
-  # The full window with its own shadow, for the pages of the README; the threads captures only make covers.
-  [[ $name == threads || $name == threads-m || $name == threads-s ]] && continue
-  window "$src" "$tmp/w.png"
-  shadow "$tmp/w.png" 45x16+0+10 "$tmp/ws.png"
-  magick "$tmp/ws.png" -strip "docs/$name.png"
-  echo "docs/$name.png"
+  [[ -n ${top[$name]} ]] || { echo "no crop row for $src" >&2; exit 1 }
+  dst="docs/${out[$name]:-$name}.png"
+  w=$((right - left + pad)) h=$((bottom - top[$name]))
+  # The band, with round corners.
+  magick "$src" -alpha off -crop "$((right - left))x${h}+${left}+${top[$name]}" +repage \
+    -background "$bg" -gravity east -splice ${pad}x0 -gravity northwest -alpha set \
+    \( -size ${w}x${h} xc:black -fill white -draw "roundrectangle 0,0 $((w-1)),$((h-1)) 12,12" -alpha off \) \
+    -compose CopyOpacity -composite "$tmp/card.png"
+  # Shadow: the card's outline, blurred, 55% black, 10 px lower.
+  magick "$tmp/card.png" -channel RGB -evaluate set 0 +channel -bordercolor none -border $margin \
+    -channel A -blur 0x14 -evaluate multiply 0.55 +channel "$tmp/sh.png"
+  cw=$((w + 2 * margin)) ch=$((h + 2 * margin))
+  # The same wallpaper width for every image, cut from the top, so the images look alike.
+  magick "$wall" -resize "${cw}x${cw}^" -gravity north -extent "${cw}x${ch}" +gravity \
+    "$tmp/sh.png" -geometry +0+10 -composite \
+    "$tmp/card.png" -geometry +${margin}+${margin} -composite \
+    -alpha set \( -size ${cw}x${ch} xc:black -fill white -draw "roundrectangle 0,0 $((cw-1)),$((ch-1)) 24,24" -alpha off \) \
+    -compose CopyOpacity -composite -strip "$dst"
+  echo "$dst"
 done
