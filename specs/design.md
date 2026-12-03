@@ -17,7 +17,7 @@ All looks are settled. Nothing is open.
   engine's `maxRows`, or the engine scrolls the band and a row is lost: M draws `min(6, maxRows - header
   - 1)` rows (header: 1 row, 2 under 120 columns). Summary shows the same board as L, one row per task (name only), as many as fit. Artifacts shows the header and the
   newest one. M always draws its full 6 rows (blank ones under short content) on every tab, so nothing below moves when a tab or the content changes.
-- **Height**: L's body is 20% of the terminal rows, at most 22 and at least 3 (24 rows: 4, 50: 10, 120: 22).
+- **Height**: L's body is 30% of the terminal rows, at least twice M (12) and at most 24 (24 rows: 12, 50: 15, 120: 24).
   Claude Code also caps the band at half the terminal (`maxRows`).
 - **Scroll**: ` ⤒ `` ▲ `` ▼ `` ⤓ ` (3 columns wide each, no gap) sit after the 🤖 button in M and L when the
   Threads timeline is taller than the shown rows. ▲ ▼ move it a page a click (the shown rows less 1), ▲
@@ -86,7 +86,7 @@ All looks are settled. Nothing is open.
      with an answer; in a rebuild, the next prompt), one dim result line goes under the stack at col 4:
      `⎿ 3 files changed · 1 commit · 1 helper started · took 2m 11s`, counting the work since the first
      prompt of the turn, in words, never a command or a path; "took" runs from that prompt to the last
-     work. Parts with nothing to count drop; no work, no line. Tests never go in it: the tests column
+     work. Parts with nothing to count drop; no work, no line. Only a thread's last turn keeps its line, plus the turn before it when every prompt of the last turn is under 5 words ("done", "ok ship it"). Tests never go in it: the tests column
      shows each turn's last test run on the row of its last prompt (the head row: the first turn's). The reply is
      a `reply` log entry, so a rebuild draws the same rows;
   5. col 2: `❯ <activeForm>…` of the running task (accent), word for word from TaskCreate or TodoWrite,

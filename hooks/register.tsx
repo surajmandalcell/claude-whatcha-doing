@@ -16,10 +16,10 @@ const summary = atom({ plugin: 'whatcha-doing', key: 'summary' } as const, { key
 const demo = atom({ plugin: 'whatcha-doing', key: 'isDemo' } as const, false, { shape: 'demo-1' })
 const band = atom({ plugin: 'whatcha-doing', key: 'band' } as const, { mode: 'collapsed' } as Band, { shape: 'band-2' })
 const artifacts = atom({ plugin: 'whatcha-doing', key: 'artifacts' } as const, { key: '', rows: [] } as Artifacts, { shape: 'artifacts-1' })
-/** L body rows: 20% of the terminal, at most 22 and at least 3; the engine's maxRows caps it too. */
-export const bodyCap = (rows: number) => Math.max(3, Math.min(22, Math.floor(rows * 0.2)))
 /** M body rows: the few most useful lines of the shown tab. */
 export const COMPACT_ROWS = 6
+/** L body rows: 30% of the terminal, at least twice M (12) and at most 24; the engine's maxRows caps it too. */
+export const bodyCap = (rows: number) => Math.max(2 * COMPACT_ROWS, Math.min(24, Math.floor(rows * 0.3)))
 const TABS: [Tab, string][] = [['threads', 'Threads'], ['summary', 'Summary'], ['artifacts', 'Artifacts']]
 const SIZES: [Band['mode'], string][] = [['collapsed', 'S'], ['compact', 'M'], ['expanded', 'L']]
 
@@ -882,9 +882,12 @@ function threadBlock(els: Els, o: Observed, t: Thread, testsW: number, cols: num
       ...(two ? [R(<Text wrap="truncate-end">{IN(4)}{two}</Text>)] : []),
     ]
   }
+  // Only the thread's last turn gets a result line, and the one before it when the last is a short "done" or "ok".
+  const lastShort = !!turns.at(-1)?.prompts.every(a => a.text.trim().split(/\s+/).length < 5)
+  const isRecent = (i: number) => i === turns.length - 1 || (i === turns.length - 2 && lastShort)
   // Under each turn Claude replied to, one dim result line; none while it works, or when the turn did nothing.
-  const flow = turns.flatMap(x => {
-    const said = x.isReplied && (x.prompts.at(-1) === head || shown.has(x.prompts.at(-1)!)) ? resultLine(x.work, x.prompts[0]!.at) : []
+  const flow = turns.flatMap((x, i) => {
+    const said = x.isReplied && isRecent(i) && (x.prompts.at(-1) === head || shown.has(x.prompts.at(-1)!)) ? resultLine(x.work, x.prompts[0]!.at) : []
     return [
       ...x.prompts.filter(a => shown.has(a)).flatMap(promptRows),
       ...(said.length ? [R(<Text wrap="truncate-end">{IN(4)}<Text dimColor>⎿ </Text>{said.map(([s, c]) => <Text color={c} dimColor={!c}>{s}</Text>)}</Text>, undefined, [], x.work.findLast(a => a.at !== undefined)?.at)] : []),
