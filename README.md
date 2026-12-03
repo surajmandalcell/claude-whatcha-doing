@@ -18,15 +18,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/cover-s.png" alt="The whatcha-doing band in size S: one Now row above the prompt, with the Threads, Summary and Artifacts tabs" width="880">
-</p>
-
-<p align="center">
-  <img src="docs/cover-m.png" alt="The band in size M: the Now row and the thread list with test results and times, above the prompt" width="880">
-</p>
-
-<p align="center">
-  <img src="docs/cover-l.png" alt="The band in size L: the Now row and the full Threads timeline with each thread's turn summary, above the prompt" width="880">
+  <img src="docs/cover-m.png" alt="The whatcha-doing band in size M above the Claude Code prompt: the Now row with the Threads, Summary and Artifacts tabs, then a failed thread with its tasks and an 11 pass, 1 fail test count, and the thread in progress" width="880">
 </p>
 
 ## Why whatcha-doing
@@ -42,39 +34,60 @@ You keep many Claude Code tabs open, and they often do similar jobs. After a whi
 
 ---
 
-**Threads** is the main tab, shown in the M and L covers above. Your prompts form a timeline of threads, newest at the bottom. Under each one are Claude's tasks, plan steps and your later prompts, and after each reply one dim line says what the turn did (`⎿ 3 files changed · 1 commit · took 2m 11s`). Three columns on the right hold ↻ (sum up that prompt again), that turn's tests (`18 ✓ Pass`, `4✓ 1✗`) and the time of each row.
+<img src="docs/settings.png" alt="Settings in the band: Summary tab, Summary uses, Gists use, Keep model loaded and Icons, then the Models table" width="720">
+
+**Settings** (the cog)
+- Turn the Summary tab off, and no model runs at all.
+- Run Summary on Haiku, or on the local model so it costs 0 Claude tokens.
+- Gists are the short thread names and one-line forms of older prompts. Apple Intelligence writes them on a Mac; Qwen3 0.6B or Gemma 3 270M (run by llama.cpp) work on Linux, Windows and Mac.
+- `↓ Get` downloads a local model and `✗ Delete` removes it. Nothing downloads until you click. Click a model's name to use it for gists.
+- Keep model loaded: how long the local model stays in memory after its last call.
+- Icons: Plain shows `AI`, `Me` and `⚙` when your terminal font has no Nerd Font glyphs.
+- Settings are the same in every project.
 
 ---
 
-<img src="docs/summary.png" alt="The Summary tab with Left, Active, Stuck and Done columns">
+<img src="docs/cover-l.png" alt="The Threads tab in size L: four threads with their tasks, one dim line per turn, test results and times" width="720">
 
-**Summary**<br>
-Haiku estimates how far along the work is, as a board: Left, Active, Stuck and Done, newest on top.
-
----
-
-<img src="docs/collapsed.png" alt="The band as one status row above the prompt">
-
-**One status row**<br>
-Size S. It shows what this tab is doing now and how many threads are done.
+**Threads** (size L here)
+- Your prompts form a timeline of threads, newest at the bottom. After each reply, one dim line says what the turn did.
+- `↻` sums up that prompt again.
+- The robot button swaps the gists for your prompts as you typed them (then it shows a person).
+- `▲ ▼` scroll a page, `⤒ ⤓` jump to the oldest or newest row. The mouse wheel works too.
 
 ---
 
-<img src="docs/artifacts.png" alt="The Artifacts tab with five published pages">
+<img src="docs/summary.png" alt="The Summary tab: about 29% done, with Left, Active, Stuck and Done columns" width="720">
 
-**Artifacts**<br>
-Every page this project published, newest first. Click a name to copy its link.
-
----
-
-<img src="docs/minimized.png" alt="The band hidden to one small label">
-
-**Hidden**<br>
-Click `▾` and the band shrinks to one small label. Click it to bring the band back.
+**Summary**
+- Haiku writes this board only when you open the tab or click `↻`, never on its own. The answer is kept until the session changes.
+- Haiku sees a short digest (task names, states, counts, the last test and error line), never your full prompts or files.
 
 ---
 
-There is more: on a Mac with Apple Intelligence, the on-device model writes short thread names and one-line gists of older prompts. On Linux and Windows (or a Mac, if you like), Settings can download a small local model (Qwen3 0.6B or Gemma 3 270M, run by llama.cpp) for the gists, so they cost 0 Claude tokens. The robot/person button switches between gists and your raw prompts; the cog next to it opens Settings. `/whatcha all` shows every row with no height limit.
+<img src="docs/artifacts.png" alt="The Artifacts tab in size M: published pages with their links and times" width="720">
+
+**Artifacts**
+- Click a name to copy its link.
+- Every page this project published, newest first. The list is kept across sessions, one per project folder.
+
+---
+
+<img src="docs/collapsed.png" alt="The band in size S: one status row above the prompt" width="720">
+
+**One status row** (size S, the default)
+- Shows what this tab is doing now and how many threads are done (`2/4`).
+
+---
+
+<img src="docs/minimized.png" alt="The band hidden to one small label above the prompt" width="720">
+
+**Hidden**
+- Click `▾` and the band shrinks to one small label. Click the label to bring the band back.
+
+---
+
+`/whatcha all` shows every row with no height limit.
 
 ## Install
 
