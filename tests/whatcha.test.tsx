@@ -1189,17 +1189,17 @@ test('settings: the cog swaps the body to one grid; model names start with the l
   const body = screen(bodyOf(await ui.drawn()), 150)
   console.log(['', 'Settings, L, 150 columns:', ...body].join('\n'))
   expect(body.slice(0, 5)).toEqual([
-    '  Summary tab           On  Off',
+    '  Summary tab           On                    Off',
     '  Summary uses          Local (experimental)  Haiku',
-    '  Gists use             Apple Intelligence  Qwen  Gemma',
-    '  Keep model loaded     On demand  5 min  30 min  Always',
-    '  Icons                 Nerd Font  Plain',
+    '  Gists use             Apple Intelligence    Qwen       Gemma',
+    '  Keep model loaded     On demand             5 min      30 min     Always',
+    '  Icons                 Nerd Font             Plain',
   ])
   // Every column of the Models table starts where its header starts, and the table where the settings start.
   const [head, ...models] = body.slice(6)
   const at = (s: string) => head!.indexOf(s)
   expect([head!.indexOf('Models'), at('size'), at('memory'), at('action')]).toEqual([2, 24, 34, 44])
-  // One grid: every label and model name starts at x 2, every first value and size at x 24.
+  // One grid: every label and model name starts at x 2, every first value and size at x 24; later values sit in fixed 11-wide columns from x 46.
   for (const r of [...body.slice(0, 5), head!, ...models]) expect([r.slice(0, 2), r[2] !== ' ', r[23], r[24] !== ' ']).toEqual(['  ', true, ' ', true])
   expect(models).toEqual([
     '  ● Apple Intelligence  built in  -         Mac only',

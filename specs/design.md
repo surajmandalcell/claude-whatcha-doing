@@ -46,7 +46,7 @@ All looks are settled. Nothing is open.
   name and prompt row, in S, M and L. With Icons: Plain the labels are `AI` and `Me`.
 - **Cog** (U+F013, Plain `⚙`): right after it. It swaps the band body to Settings; the cog again or a tab goes
   back. From S it opens L with Settings.
-- **Settings**: one list, label column 22 wide after 2 spaces, values left to right, 2 apart. The picked value
+- **Settings**: one list, label column 22 wide after 2 spaces, values in fixed columns (the first 22 wide, the rest 11), so each row's 1st, 2nd and 3rd values line up. The picked value
   is bold in the accent color, the others dim; every value is a button. Kept in `$.store` under `settings`.
   - Summary tab: On / Off. Off hides the tab and never calls a model for it.
   - Summary uses: Local (experimental) / Haiku (default Haiku). Local uses the same prompt and parser; a bad
