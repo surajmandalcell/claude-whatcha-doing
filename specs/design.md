@@ -100,7 +100,7 @@ All looks are settled. Nothing is open.
      dim, items under them at col 6 with their own number (`1.`) or `·`, each nested level 2 deeper;
   3. col 2: each task, `✓` done (dim), `●` running, `○` to do, `✗` stuck; its subject only. A thread
      opened by an edit is named `Edited files`;
-  4. col 2: each later prompt to the thread, `› <gist>` (the last 3), shown at `prompt.submit`. While the
+  4. col 2: every later prompt to the thread, `› <gist>`, shown at `prompt.submit`; ⤒ ▲ and the wheel scroll back to prompt 1. While the
      model sums it up: `⠹ summarizing…` in Claude blue (`claude`), after a miss `⠹ retrying, try N of 3`
      (`warning`), then the prompt as typed, dim, on the same row; the spinner turns every 120 ms, only
      while some prompt waits. Then the gist, else the prompt. Only the newest prompt of the whole timeline
@@ -133,14 +133,14 @@ All looks are settled. Nothing is open.
   stands in ("where are these? the rule files" reads `Rule files`).
 - **Prompt gists**: a prompt of 40 characters or more (after cleaning) goes to the on-device model
   with "one line of about N words (about C characters), like a detailed commit subject that keeps the key details" (C: the `›` row's text width at the band's last draw, in any tab or size, so a gist asked while Threads is hidden or collapsed still fills its row; N: the smaller of C / 7 and a third of the prompt's words, 6 to 18; a target, because given a range the model stays at its low end), one call at a time in the background, never on
-  redraw. A just-sent prompt goes first in line, ahead of the load queue (the newest 20 long prompts
-  without one; older ones show as typed). The full prompt is sent, cut to 4000 characters (about 1000 of
+  redraw. A just-sent prompt goes first in line, ahead of the others; an older prompt is asked only when its row comes into view (3 rows of margin), so scrolling back
+  asks for old gists a screen at a time, never the whole history. The full prompt is sent, cut to 4000 characters (about 1000 of
   the model's 4096 tokens, about 8 s), never skipped. A reply under 3 or over 9 words (never cut), ending
   on a dangling word, or that only repeats the prompt's opening words is dropped, and the model is asked
   once more for 3 to 5 words. When both replies are dropped, `gist` is `''` and the prompt shows.
   No answer at all (a helper error or timeout) shows `retrying, try N of 3` and asks again in the
   background after 5 s, 20 s and 60 s, never blocking other prompts; after the third miss `gist` is `''`
-  with `failed: true`, and the next session asks those again first (inside the 20 load asks).
+  with `failed: true`, and the next session asks those again when they come into view.
   The reply is stored as `gist` on the prompt's log entry (and on its thread when it opened it), and the
   write redraws the band. A just-sent prompt also gets `brief`, 3 to 6 words for the status row: the
   gist when it is short enough, else the 3 to 5 word ask. The thread row shows the gist of its first
@@ -154,7 +154,7 @@ All looks are settled. Nothing is open.
   (every line `- Name: pick`) always answer the current thread.
 - **History**: when the mod loads mid-session (a reload, a resume) and the transcript
   (`$.session.messages()`, newest 4096 messages) has more prompts than the band saw (or the band has prompts without times), the threads are
-  rebuilt from it: prompts, tasks, plans, test runs, commits and edits, the last 200 prompts at most.
+  rebuilt from it: prompts, tasks, plans, test runs, commits and edits, the last 1000 prompts at most. The log keeps every prompt and turn end (3000 entries at most), other work only its last 200.
   Names of known threads stay. The messages have no times, so the times come from the `.jsonl`
   file's tail, read with `tail -c 4000000` (`$.fs.read` stops at 4 MiB), each prompt matched by its text. The
   compaction summary ("This session is being continued from a previous conversation…") is engine text,

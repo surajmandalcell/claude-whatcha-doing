@@ -13,8 +13,15 @@ const base = (p: string) => p.split('/').slice(-2).join('/')
 const cur = (o: Observed) => o.threads.find(t => t.id === o.current)
 const log = (o: Observed, kind: Observed['log'][number]['kind'], text: string): Observed => ({
   ...o,
-  log: [...o.log, { kind, text, thread: o.current }].slice(-200),
+  log: trimLog([...o.log, { kind, text, thread: o.current }]),
 })
+const TURN = new Set(['prompt', 'reply', 'return'])
+/** Prompts and turn ends stay the whole session (Threads scrolls back to prompt 1); other work keeps its last 200; 3000 entries at most. */
+export function trimLog(all: Observed['log']): Observed['log'] {
+  if (all.length <= 200) return all
+  let drop = all.filter(a => !TURN.has(a.kind)).length - 200
+  return (drop > 0 ? all.filter(a => TURN.has(a.kind) || drop-- <= 0) : all).slice(-3000)
+}
 const setThread = (o: Observed, id: number, fn: (t: Thread) => Thread): Observed => ({
   ...o,
   threads: o.threads.map(t => (t.id === id ? fn(t) : t)),
