@@ -18,7 +18,10 @@ All looks are settled. Nothing is open.
   - 1)` rows (header: 1 row, 2 under 120 columns). Summary shows the same board as L, one row per task (name only), as many as fit. Artifacts shows the header and the
   newest one. M always draws its full 6 rows (blank ones under short content) on every tab, so nothing below moves when a tab or the content changes.
 - **Height**: L's body is 30% of the terminal rows, at least twice M (12) and at most 24 (24 rows: 12, 50: 15, 120: 24).
-  Claude Code also caps the band at half the terminal (`maxRows`).
+  Claude Code also caps the band at half the terminal (`maxRows`). The height is fixed per size, never
+  shrunk to the content: S is the header row only, M always draws its rows, L and Settings always draw L's
+  rows on every tab (Threads, Summary, Artifacts, Settings), with empty rows at the bottom under short
+  content. Settings may grow past L only when its rows do not fit. Only Show all grows freely.
 - **Scroll**: ` ⤒ `` ▲ `` ▼ `` ⤓ ` (3 columns wide each, no gap) sit after the gists and cog buttons in M and L when the
   Threads timeline is taller than the shown rows. ▲ ▼ move it a page a click (the shown rows less 1), ▲
   back to older rows, ▼ toward the newest; ⤒ ⤓ jump to the oldest and the newest. The mouse wheel over
@@ -41,7 +44,9 @@ All looks are settled. Nothing is open.
   only at that edge. Under 120 columns the buttons take a second row.
 - **Header**: after the │, left to right with no gaps: ` Threads `` Summary `` Artifacts ` ┊ ` S `` M ``
   L ` ┊ ` robot `` cog ` ┊ ` ⤒ `` ▲ `` ▼ `` ⤓ ` ` ▾ `. Each label has 1 space each side; the ┊ dividers are `#3a3a3a`.
-- **Robot / person**: one button after the sizes, a 1-column Nerd Font glyph (U+F06A9 robot, U+F0004 person).
+- **Robot / person**: one button after the sizes, a Nerd Font glyph (U+F06A9 robot, U+F0004 person). The engine
+  counts a Nerd Font glyph as 1 column but the terminal draws it 2 wide over the space after it, so the robot,
+  person and cog labels get one extra space after the glyph (` 󰚩  `): the screen shows 1 space each side.
   Robot (default) shows the gists; person shows the prompts as typed, in the status row and every thread
   name and prompt row, in S, M and L. With Icons: Plain the labels are `AI` and `Me`.
 - **Cog** (U+F013, Plain `⚙`): right after it. It swaps the band body to Settings; the cog again or a tab goes
