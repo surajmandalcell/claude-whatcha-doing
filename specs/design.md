@@ -9,15 +9,15 @@ errors, never generic labels.
 All looks are settled. Nothing is open.
 
 - **Place**: a band above the prompt, no sidebar or side pane.
-- **Sizes**: header buttons ` S ` (the one status row), ` M ` (6 body lines), ` L ` (the full body). Each
+- **Sizes**: header buttons ` S ` (the one status row), ` M ` (7 body lines), ` L ` (the full body). Each
   label has a space on both sides, so the click target is 3 columns wide. The shown size is bold in the
   accent color. A tab keeps M; from the one row it opens L. `/whatcha compact` opens M.
-- **M**: Threads shows 6 rows of the timeline (the same rows and indents as L), the newest at the bottom.
-  The top row is always the head of the thread the top visible row belongs to, like a navbar. Status row + hairline + 6 rows must fit the
+- **M**: Threads shows 7 rows of the timeline (the same rows and indents as L), the newest at the bottom.
+  The top row is always the head of the thread the top visible row belongs to, like a navbar. Status row + hairline + 7 rows must fit the
   engine's `maxRows`, or the engine scrolls the band and a row is lost: M draws `min(6, maxRows - header
   - 1)` rows (header: 1 row, 2 under 120 columns). Summary shows the same board as L, one row per task (name only), as many as fit. Artifacts shows the header and the
-  newest one. M always draws its full 6 rows (blank ones under short content) on every tab, so nothing below moves when a tab or the content changes.
-- **Height**: L's body is 30% of the terminal rows, at least twice M (12) and at most 24 (24 rows: 12, 50: 15, 120: 24).
+  newest one. M always draws its full 7 rows (blank ones under short content) on every tab, so nothing below moves when a tab or the content changes.
+- **Height**: L's body is exactly twice M: 14 rows on any terminal (the engine's maxRows can still cut it on a tiny one).
   Claude Code also caps the band at half the terminal (`maxRows`). The height is fixed per size, never
   shrunk to the content: S is the header row only, M always draws its rows, L and Settings always draw L's
   rows on every tab (Threads, Summary, Artifacts, Settings), with empty rows at the bottom under short

@@ -108,8 +108,8 @@ Click the tabs and buttons in the band. Your keys still go to the prompt.
 | Size | What it shows |
 | --- | --- |
 | **S** | One status row: `▸ Now (2/4): <your last prompt>` |
-| **M** | 6 rows of the open tab |
-| **L** | At least 12 rows (twice M), up to 24, or 30% of the screen |
+| **M** | 7 rows of the open tab |
+| **L** | 14 rows, exactly twice M |
 | **▾** | Hides the band to `▴ @whatcha-doing` |
 
 In M and L, `▲ ▼` scroll the Threads timeline a page, and `⤒ ⤓` jump to the oldest or newest row. The mouse wheel works too.
