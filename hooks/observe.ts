@@ -61,7 +61,14 @@ export function dropEngineText(o: Observed): Observed {
     .filter(a => !(a.kind === 'prompt' && isEngineText(a.text) && !noticeOf(a.text)))
     .filter(a => !(a.kind === 'test' && /^tests (pass|fail): (sed|grep|rg|git|cat|ls|head|tail)\b/.test(a.text)))
     .map(a => (a.kind === 'prompt' && noticeOf(a.text) ? { ...a, kind: 'agent' as const, text: noticeOf(a.text)! } : a))
+    // Orca notes summed by the model before 1.0.43 ("Running orca orchestration check --terminal term9962…"): the fixed line instead.
+    .map(a => (a.kind === 'prompt' && injected(a.text) && (a.gist || a.brief) ? { ...a, gist: undefined, brief: undefined } : a))
   const threads = o.threads.map(t => {
+    // A thread named after an Orca note takes its first prompt the owner typed.
+    if (t.first && sender(t.first)) {
+      const p = log.find(a => a.kind === 'prompt' && a.thread === t.id && !sender(a.text))
+      return { ...t, gist: undefined, name: undefined, ...(p ? { first: p.text, title: short(titleOf(p.text), 200) } : {}) }
+    }
     // The compaction summary is engine text too: its thread keeps its work and takes the next real prompt's name.
     const summary = /session (is )?being continued from (a )?previous conversation/i.test(`${t.title} ${t.first ?? ''}`)
     if (!isEngineText(t.title) && !summary) return t
@@ -96,11 +103,40 @@ export const unlist = (s: string) => s.replace(LIST, '')
 /** Drops the composer's attachment tags: "[Image #1]", "[Pasted text #2 +40 lines]", "[File #3]". */
 // Engine wrappers like <pasted_content id="384e"> go; the text inside stays.
 export const untag = (s: string) => s.replace(/\[[A-Z][\w ]* #\d+[^\]]*\]|<\/?[a-z][\w-]*(\s[^<>]*)?>/gi, ' ').replace(/\s+/g, ' ').trim()
-/** A prompt as a sub row shows it: no tags, no list mark, one line. */
+/** An Orca terminal id in 4 characters: "term_996218f0-0c5a-…" reads "9962". */
+const shortId = (s = '') => s.replace(/^term_?/, '').slice(0, 4)
+/**
+ * A prompt Orca typed into this chat, not the owner, in a few words; undefined for any other prompt. Orca's notes:
+ * "You have 2 orchestration messages (reply). Run `orca orchestration check --terminal term_…`." and
+ * "You have new orchestration messages. Read them with the `check` command above, then continue."
+ */
+export function injected(text: string): string | undefined {
+  if (!/^\s*You have (\d+ |new )+orchestration messages?\b/i.test(text)) return
+  const n = /^\s*You have (\d+)/i.exec(text)?.[1]
+  const kinds = /orchestration messages? \(([^)]+)\)/i.exec(text)?.[1]
+  const term = /--terminal (term_?[0-9a-f]+)/i.exec(text)?.[1]
+  const count = !n ? 'new messages' : n === '1' ? '1 new message' : `${n} new messages`
+  return `Orca: ${count}${kinds ? ` (${kinds})` : ''}${/after delivery/i.test(text) ? ', not acked' : ''}${term ? ` for term ${shortId(term)}` : ''}`
+}
+/**
+ * Who sent a prompt the owner did not type, else undefined: "Orca" for its notes, another chat's name for
+ * `<cross-session-message from-name="work2">`, "agent a189" for `<agent-message from="a189…">`.
+ */
+export function sender(text: string): string | undefined {
+  if (injected(text)) return 'Orca'
+  const m = /^\s*<(cross-session|agent)-message\b([^>]*)>/.exec(text)
+  if (!m) return
+  const attr = (k: string) => new RegExp(`(?:^|\\s)${k}="([^"]*)"`).exec(m[2]!)?.[1]
+  return attr('from-name') || (m[1] === 'agent' ? `agent ${shortId(attr('from'))}`.trim() : 'another chat')
+}
+/** A prompt as a sub row shows it: no tags, no list mark, one line; an Orca note in a few words, a message after its sender. */
 export const promptLine = (s: string) => {
+  const orca = injected(s)
+  if (orca) return orca
   // Links and absolute paths are noise in a row ("/Users/x/Pictures bruh" reads "Bruh"); so are "wait," and "new thing:".
   const t = unlist(untag(s).replace(/(^|\s)(https?:\/\/|~\/|\.{0,2}\/)\S*/g, ' ').replace(/\s+/g, ' ').trim()).replace(CUE, '').trim()
-  return t && t[0]!.toUpperCase() + t.slice(1)
+  const who = sender(s)
+  return who ? `${who}: ${t}` : t && t[0]!.toUpperCase() + t.slice(1)
 }
 const CUE = /^\s*((ok(ay)?|so|um|uh)[,\s]+)*((wait|btw|by the way|side question|quick question|unrelated|new thing|also|next|back to [^:,.]*|go(ing)? back( to [^:,.]*)?)\b[,:\s-]*)*/i
 const TANGENT = /^\s*(wait|btw|by the way|side question|quick question)\b|\bunrelated\b/i
@@ -116,7 +152,12 @@ const OK = /^\s*(ok(ay)?|sure|yes|yep|great|cool)\b/i
  */
 export function onPrompt(o: Observed, text: string): Observed {
   const now = cur(o)
-  if (!now || NEW.test(text)) o = open(o, titleOf(text))
+  const isBot = !!sender(text)
+  // An Orca note is a step of the current thread; the owner's first prompt after only notes names that thread.
+  const onlyBot = !!now && !isBot && !o.log.some(a => a.kind === 'prompt' && a.thread === now.id && !sender(a.text))
+  if (now && (isBot || onlyBot)) {
+    o = setThread(o, now.id, t => ({ ...t, state: 'active', ...(onlyBot ? { first: undefined, gist: undefined, title: short(titleOf(text), 200) } : {}) }))
+  } else if (!now || NEW.test(text)) o = open(o, titleOf(text))
   else if (RETURN.test(text)) {
     const want = new Set(words(text.split(/[:,]|\.\s/)[0]!))
     const score = (t: Thread) => words(t.title).filter(w => want.has(w)).length
@@ -362,14 +403,16 @@ export const gistWords = (chars: number, prompt = '') =>
  */
 export const sumSystem = (chars: number, prompt = '') => {
   const n = gistWords(chars, prompt)
-  return `Summarize the request in the message as one line of about ${n} words (about ${Math.min(chars, n * 7)} characters), like a detailed commit subject that keeps the key details. Reply with the line only, no quotes.`
+  return `Summarize the request in the message as one line of about ${n} words (about ${Math.min(chars, n * 7)} characters), like a detailed commit subject that keeps the key details. ${BOT_RULE} Reply with the line only, no quotes.`
 }
+/** Few-shot rule for a message a tool or another agent sent, not a person: who sent it and what it is, with short ids. */
+const BOT_RULE = 'If a tool or another agent sent the message, not a person, say who sent it and what it is in a few words, ids cut to 4 characters (Orca: reply from term 9962; Orca: check-in from pumble1; work2: asks to rerun the tests); never copy a command or a long id.'
 /** The S row's gist, and the retry when the first gist came back too long (a long dictated prompt often gets 12+ words). */
-export const BRIEF_SYSTEM = 'Give the gist of the request in the message in 3 to 5 plain words, like a short commit subject (Fix band redraw). Reply with the words only, no quotes.'
+export const BRIEF_SYSTEM = `Give the gist of the request in the message in 3 to 5 plain words, like a short commit subject (Fix band redraw). ${BOT_RULE} Reply with the words only, no quotes.`
 /** A prompt shorter than this (about 7 words) is its own gist: no model run. */
 export const SUM_MIN = 40
-/** Whether the model still owes this prompt its gist: long enough, and no answer yet ('' is a failed one). */
-export const isPending = (a: { text: string; gist?: string }) => a.gist === undefined && [...promptLine(a.text)].length >= SUM_MIN
+/** Whether the model still owes this prompt its gist: long enough, no answer yet ('' is a failed one), no Orca note. */
+export const isPending = (a: { text: string; gist?: string }) => a.gist === undefined && !injected(a.text) && [...promptLine(a.text)].length >= SUM_MIN
 /**
  * The model's gist of `prompt` in 3 to `most` words, or undefined: shorter or longer (never cut), ending on a
  * dangling word, or an echo of the prompt's own opening words.

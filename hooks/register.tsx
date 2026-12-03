@@ -5,7 +5,7 @@ import type { Activity, ArtifactRow, Artifacts, Band, Observed, Settings, Summar
 import { complete as localComplete, deleteModel, getModel, isDownloaded, keeper, MODELS, modelOf, startServer, type Host as LocalHost, type LocalModel, type Platform } from './local'
 import {
   demoArtifacts, demoObserved, demoSummary, sortSummary, touchTodos, emptyObserved, hash, isTestCommand, onAgent, onArtifact, onCommit, onEdit,
-  dropEngineText, isEngineText, clearErrors, isQuietExit, noticeOf, promptLine, untag, onNotice, onError, onPlan, onPrompt, onTest, onTodos, onTurnEnd, parseSummary, sentLabel, daysAgo, short, stamp, timeOf, transcriptTimes, type Times, unlist, testResult, SUMMARY_SYSTEM, summaryInput,
+  dropEngineText, sender, isEngineText, clearErrors, isQuietExit, noticeOf, promptLine, untag, onNotice, onError, onPlan, onPrompt, onTest, onTodos, onTurnEnd, parseSummary, sentLabel, daysAgo, short, stamp, timeOf, transcriptTimes, type Times, unlist, testResult, SUMMARY_SYSTEM, summaryInput,
   summaryPrompt, SUMMARY_OUT, NAME_SYSTEM, threadName, sumSystem, gistWords, BRIEF_SYSTEM, isPending, promptSum, setSum, key as promptKey,
 } from './observe'
 import { onDevice } from './ondevice'
@@ -164,7 +164,7 @@ export const register: Register = (on, options) => {
       const o = await update($, observed, x => stamp(notice ? onNotice(x, notice) : onPrompt(x, e.text), at, !notice))
       // A new thread's first prompt: the on-device model names it in the background; the prompt never waits.
       const t = byId(o, o.current)
-      if (!notice && t && !t.name && o.log.filter(a => a.kind === 'prompt' && a.thread === t.id).length === 1) {
+      if (!notice && !sender(e.text) && t && !t.name && o.log.filter(a => a.kind === 'prompt' && a.thread === t.id).length === 1) {
         void ask($, NAME_SYSTEM, e.text)
           .then(r => threadName(r ?? undefined))
           .then(name => name === undefined ? undefined : update($, observed, x => ({ ...x, threads: x.threads.map(y => (y.id === t.id ? { ...y, name } : y)) })))
@@ -869,7 +869,7 @@ function body(els: Els, d: Data, act: Acts, cap: number, cols: number, off: numb
   if (d.tab === 'summary') return summaryView(els, d.cache, cap, act, cols, d.now, tall)
   if (d.tab === 'artifacts') return <Box flexDirection="column" height={tall}>{fit(els, artifactRows(els, d.arts, d.now, act, cols), cap, act, 'arts')}</Box>
   // One timeline at the full width; ▲ ▼ and the wheel move it under the pinned head, so nothing is cut.
-  return <Box flexDirection="column" height={tall}>{threadWindow(els, d.o, off, cols, act).slice(0, cap)}</Box>
+  return <Box flexDirection="column" height={tall}>{threadWindow(els, d.o, off, cols, act, tall).slice(0, cap)}</Box>
 }
 
 /**
@@ -879,7 +879,7 @@ function body(els: Els, d: Data, act: Acts, cap: number, cols: number, off: numb
 function brief(els: Els, d: Data, act: Acts, cols: number, off: number, n: number): JSX.Element[] {
   const { Text } = els
   if (d.tab === 'artifacts') return artifactRows(els, d.arts, d.now, act, cols).slice(0, n)
-  if (d.tab === 'threads') return threadWindow(els, d.o, off, cols, act).slice(0, n)
+  if (d.tab === 'threads') return threadWindow(els, d.o, off, cols, act, n)
   return [summaryView(els, d.cache, n, act, cols, d.now)]
 }
 
@@ -1019,7 +1019,20 @@ function threadBlock(els: Els, o: Observed, t: Thread, testsW: number, cols: num
   const isNow = t.id === o.current
   const steps = (t.plan ?? []).filter(s => s.mark !== '#' && s.depth === 0).length
   const [g, tone] = headGlyph(o, t)
-  const mine = o.log.filter(a => a.thread === t.id)
+  // Back-to-back identical Orca notes are one row with a count ("×4") and the last one's time; their work joins its turn.
+  const times = new Map<Activity, { n: number; at?: number }>()
+  let prev: Activity | undefined
+  const mine = o.log.filter(a => {
+    if (a.thread !== t.id || a.kind !== 'prompt') return a.thread === t.id
+    if (prev && sender(a.text) && promptLine(a.text) === promptLine(prev.text)) {
+      times.set(prev, { n: (times.get(prev)?.n ?? 1) + 1, at: a.at ?? times.get(prev)?.at })
+      return false
+    }
+    prev = a
+    return true
+  })
+  const count = (a?: Activity) => (a && times.has(a) ? ` ×${times.get(a)!.n}` : '')
+  const atOf = (a: Activity) => times.get(a)?.at ?? a.at
   // The left area: the band less the 3 columns. Button labels are cut to it here, so a row stays one line.
   const left = cols - (REDO_W + 3) - (testsW + 3) - (TIME_W + 3)
   const cut = (s: string, n: number) => ([...s].length > n ? [...s].slice(0, Math.max(0, n - 1)).join('') + '…' : s)
@@ -1057,7 +1070,7 @@ function threadBlock(els: Els, o: Observed, t: Thread, testsW: number, cols: num
     return x ? testCell(x.work.findLast(w => w.kind === 'test')?.text) : []
   }
   const first = mine.find(a => a.kind === 'prompt' && (t.first === undefined || a.text === t.first))
-  const name = cut(nameOf(t), left - 2)
+  const name = cut(nameOf(t) + count(first), left - 2)
   const lead = first
     ? R(<Box flexDirection="row"><Box flexShrink={0}><Text color={tone}>{g} </Text></Box>{jump(first, name, left - 2, true, isNow ? 'suggestion' : undefined)}</Box>, first, testsOf(first), t.sentAt)
     : R(<Text wrap="truncate-end"><Text color={tone}>{g}</Text> <Text bold color={isNow ? 'suggestion' : undefined}>{name}</Text></Text>, undefined, testCell(mine.findLast(a => a.kind === 'test')?.text), t.sentAt)
@@ -1080,17 +1093,21 @@ function threadBlock(els: Els, o: Observed, t: Thread, testsW: number, cols: num
   // The left area less the "  › " indent; the newest prompt wraps inside it.
   const w = left - 4
   const newest = o.log.findLast(a => a.kind === 'prompt')
-  const head = turns[0]?.prompts[0]
-  // The first prompt names the thread; every later one gets a row (▲ ⤒ and the wheel scroll back to them).
-  const shown = new Set(turns.flatMap(x => x.prompts).slice(1))
+  // The thread's first prompt names it (the owner's first one when Orca notes came before it); every other one gets a
+  // row (▲ ⤒ and the wheel scroll back to them).
+  const head = first ?? turns[0]?.prompts[0]
+  const shown = new Set(turns.flatMap(x => x.prompts).filter(a => a !== head))
   // Each prompt row shows the model's gist, else the prompt; the newest wraps to 2 rows, each older one is cut at
   // the first ┊. Busy: one row, the spinner then the prompt dim, the same one row the gist then fills in place.
   const promptRows = (a: Activity) => {
     const busy = isBusy(a)
-    const text = a.gist || promptLine(a.text)
+    // A message from another chat or agent keeps its sender in front of the model's gist.
+    const who = sender(a.text)
+    const gist = who && a.gist && !a.gist.toLowerCase().startsWith(who.toLowerCase()) ? `${who}: ${a.gist}` : a.gist
+    const text = (gist || promptLine(a.text)) + count(a)
     const [one, two] = a !== newest || busy ? [cut(text, w)] : twoLines(text, w)
     return [
-      R(<Box flexDirection="row"><Box flexShrink={0}><Text>{IN(2)}<Text dimColor>› </Text></Text></Box>{jump(a, one, w)}</Box>, a, testsOf(a), a.at),
+      R(<Box flexDirection="row"><Box flexShrink={0}><Text>{IN(2)}<Text dimColor>› </Text></Text></Box>{jump(a, one, w)}</Box>, a, testsOf(a), atOf(a)),
       ...(two ? [R(<Text wrap="truncate-end">{IN(4)}{two}</Text>)] : []),
     ]
   }
@@ -1132,11 +1149,13 @@ function timeline(els: Els, o: Observed, cols: number, act: Acts): { rows: JSX.E
 const roomOf = (len: number, n: number) => Math.max(0, len - n)
 
 /** The timeline from row `off`, the head of the thread that row is in pinned over it like a navbar. */
-function threadWindow(els: Els, o: Observed, off: number, cols: number, act: Acts): JSX.Element[] {
+function threadWindow(els: Els, o: Observed, off: number, cols: number, act: Acts, n = 0): JSX.Element[] {
   const { rows, head } = timeline(els, o, cols, act)
-  if (!rows.length) return [<els.Text dimColor>Nothing yet.</els.Text>]
   // Row `off` is the window's top; its thread's head takes that row, so each ▼ moves the rows under it by one.
-  return [rows[head[off] ?? 0]!, ...rows.slice(off + 1)]
+  const shown = rows.length ? [rows[head[off] ?? 0]!, ...rows.slice(off + 1)].slice(0, n || undefined) : [row(els, testsWOf(o), <els.Text dimColor>Nothing yet.</els.Text>)]
+  // Empty rows down to the body's fixed height keep the column ┊ lines, so they run all the way down.
+  const blank = () => row(els, testsWOf(o), <els.Text> </els.Text>)
+  return [...shown, ...Array.from({ length: Math.max(0, n - shown.length) }, blank)]
 }
 
 // ---- Summary tab: Haiku's estimate, marked as one ----

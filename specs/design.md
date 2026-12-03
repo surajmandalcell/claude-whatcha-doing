@@ -31,7 +31,8 @@ All looks are settled. Nothing is open.
 - **Layout**: every Threads row, thread rows and sub rows alike, keeps 3 columns at the right: refresh ┊
   tests ┊ time. Each is a fixed-width box that never shrinks; the text box grows and shrinks (`minWidth 0`) and is
   cut with "…" at the first ┊, so no text runs into or under the columns, every ┊ sits in the same place
-  top to bottom, and every row is exactly one line.
+  top to bottom, and every row is exactly one line. In M (7 rows) and L (14) the ┊ lines run all the way down:
+  empty rows under the last thread draw only the 3 columns' ┊, in the same places.
 - **Full width**: titles, test runs, commits and errors are kept up to 200 characters, so every row is cut
   only at the real right edge of the band or its column. A title drops a leading list mark or
   quote (`- `, `1. `, `> `, `[ ]`).
@@ -149,6 +150,18 @@ All looks are settled. Nothing is open.
   prompt shows as typed with no retry, and the asks stop until restart (no Command Line Tools answers
   `null` too). A failed request (a guardrail, a model still loading, a timeout) exits 1: `undefined`,
   and that prompt is retried as above.
+- **Orca notes**: Orca (the terminal and agent manager) types notes into the chat that the owner did not
+  write, such as "You have 1 orchestration message. Run `orca orchestration check --terminal term_ab12…`".
+  Known shapes get fixed words in code, no model: `Orca: 1 new message for term ab12`, `Orca: 3 new
+  messages (reply, question) for term ab12`, `Orca: new messages`, `…, not acked` (ids cut to 4
+  characters). A message from another chat (`<cross-session-message from-name="work2">`) or agent
+  (`<agent-message from="a189…">`) shows after its sender: `work2: <text>`, `agent a189: <text>`; a long
+  one goes to the model, and the sender stays in front of its gist. Every gist ask says: when a tool or
+  agent sent the message, say who and what in a few words with short ids, never copy a command. A note
+  or message is a step of the current thread: it never opens a thread, never gets the on-device name, and
+  a thread that so far has only those takes the owner's next prompt as its name. Back-to-back identical ones are one `›`
+  row with a count (`Orca: 1 new message for term ab12 ×4`) and the last one's time. On load, model
+  gists saved for notes before 1.0.43 are dropped and a thread named after a note takes its first typed prompt.
 - **New topic**: a prompt with 8 or more topic words that shares none with the current thread's name and
   prompts opens a new thread, even without a cue like "new thing". Picks pasted from an options page
   (every line `- Name: pick`) always answer the current thread.

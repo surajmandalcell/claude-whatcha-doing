@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
-import { isQuietExit, DEMO_REPLY, demoObserved, planSteps, sentLabel, threadName, parseSummary, short, snippet, SUMMARY_SYSTEM, summaryInput, summaryPrompt, titleOf, testResult, isEngineText, dropEngineText, isTestCommand, noticeOf, onNotice, promptLine, promptSum, gistWords, sumSystem, daysAgo } from '../hooks/observe'
+import { injected, sender, isPending, BRIEF_SYSTEM, onPrompt, emptyObserved, isQuietExit, DEMO_REPLY, demoObserved, planSteps, sentLabel, threadName, parseSummary, short, snippet, SUMMARY_SYSTEM, summaryInput, summaryPrompt, titleOf, testResult, isEngineText, dropEngineText, isTestCommand, noticeOf, onNotice, promptLine, promptSum, gistWords, sumSystem, daysAgo } from '../hooks/observe'
 import { L_ROWS, ICONS, safeHref, testCell } from '../hooks/register'
 import { complete, keeper, MODELS, startServer } from '../hooks/local'
 
@@ -86,7 +86,10 @@ const rowText = (r: R) => {
 // The Threads tab body: one timeline at the full width, as the terminal shows it.
 // The timeline as lines; a sub row (indented) shows only its text, its columns checked by the tests that need them.
 const subText = (ls: string[]) => ls.map(l => (/^\s/.test(l) ? nameCol(l) : l))
-const timeline = (tree: unknown, w = 150) => subText(screen(bodyOf(tree), w))
+const timeline = (tree: unknown, w = 150) => subText(unpad(screen(bodyOf(tree), w)))
+// The empty rows under the timeline: only the column ┊ lines, down to the body's fixed height.
+const PAD = /^ *┊ +┊ +┊$/
+const unpad = (ls: string[]) => ls.filter(l => l && !PAD.test(l))
 // A thread row's name, without the meta columns; the thread rows are the ones at column 0.
 const nameCol = (l: string) => l.split(' ┊')[0]!.trimEnd()
 const heads = (rows: string[]) => rows.filter(l => /^\S/.test(l)).map(nameCol)
@@ -653,7 +656,7 @@ test('a new long prompt gets its gist with no toggle: "…" while the model runs
       await ui.press({ key: size })
       await ui.press({ key: 'tab-threads' })
     }
-    const s = screen(await ui.drawn(), columns).filter(Boolean)
+    const s = unpad(screen(await ui.drawn(), columns))
     await ui.unmount()
     return s
   }
@@ -688,9 +691,9 @@ test('a new long prompt gets its gist with no toggle: "…" while the model runs
   expect(raw[1]).toContain('Threads  Summary  Artifacts')
   await ui.press({ key: 'size-compact' })
   await ui.press({ key: 'tab-threads' })
-  expect(subText(screen(await ui.drawn(), 150).filter(Boolean).slice(2)).slice(-2)).toEqual([expect.stringMatching(/^  › The gist band often shows nothing/), expect.stringMatching(/^    \S/)])
+  expect(subText(unpad(screen(await ui.drawn(), 150)).slice(2)).slice(-2)).toEqual([expect.stringMatching(/^  › The gist band often shows nothing/), expect.stringMatching(/^    \S/)])
   await ui.press({ key: 'raw' })
-  expect(subText(screen(await ui.drawn(), 150).filter(Boolean).slice(2)).at(-1)).toBe('  › Make every new prompt get its gist')
+  expect(subText(unpad(screen(await ui.drawn(), 150)).slice(2)).at(-1)).toBe('  › Make every new prompt get its gist')
   await ui.unmount()
 })
 
@@ -800,7 +803,7 @@ test('no answer: the spinner, "retrying, try 1 of 3" after a miss, asked again a
     const ui = await $.ui.mount(BAND(50, 155))
     await ui.press({ key: 'size-compact' })
     await ui.press({ key: 'tab-threads' })
-    const s = subText(screen(await ui.drawn(), 150).filter(Boolean)).slice(-n)
+    const s = subText(unpad(screen(await ui.drawn(), 150))).slice(-n)
     await ui.unmount()
     return s
   }
@@ -914,7 +917,7 @@ test('older prompts: one line, the on-device gist or the cut prompt, in M and L;
   await settle()
   const ui = await $.ui.mount(BAND(120, 125))
   await ui.press({ key: 'tab-threads' })
-  const list = screen(bodyOf(await ui.drawn()), 120)
+  const list = unpad(screen(bodyOf(await ui.drawn()), 120))
   const rows = subText(list)
   // L: the thread name is the gist of its long first prompt, on one row.
   expect(nameCol(rows[0]!)).toBe('▸ Index global rule references per project')
@@ -930,7 +933,7 @@ test('older prompts: one line, the on-device gist or the cut prompt, in M and L;
   expect(times).toEqual([...times].sort((a, b) => a - b))
   // M: the same gists; the 5 rows fit, so no ▲.
   await ui.press({ key: 'size-compact' })
-  const mRows = subText(screen(bodyOf(await ui.drawn()), 120))
+  const mRows = subText(unpad(screen(bodyOf(await ui.drawn()), 120)))
   expect(mRows).toHaveLength(5)
   expect(mRows.slice(0, 2).map(nameCol)).toEqual(['▸ Index global rule references per project', '  › Auto-update the index on rule changes'])
   ui.unmount()
@@ -1219,7 +1222,12 @@ test('L keeps its full height on every tab and in Settings, even with one row to
     await ui.press({ key: tab })
     const main = bodyOf(await ui.drawn()) as unknown as El
     expect([tab, main.props?.height]).toEqual([tab, cap])
-    expect(screen(main, 150).length).toBeLessThan(cap) // short content: the empty rows are the band's, not the rows'
+    if (tab === 'tab-threads') {
+      // Threads: the empty rows under the one thread keep the column ┊ lines, in the same places, all the way down.
+      const rows = screen(main, 150)
+      expect([rows.length, unpad(rows).length]).toEqual([cap, 1])
+      expect(new Set(rows.map(bars)).size).toBe(1)
+    } else expect(screen(main, 150).length).toBeLessThan(cap) // short content: the empty rows are the band's, not the rows'
     if (tab === 'tab-threads') console.log(['', `Threads, L, 150 columns, ${cap} rows:`, ...Array.from({ length: cap }, (_, i) => `|${screen(main, 150)[i] ?? ''}`)].join('\n'))
   }
   await ui.press({ key: 'settings' })
@@ -1358,4 +1366,47 @@ test('local server: a fresh key per start; a stranger on the port (401 on /v1/mo
   expect((await startServer(b.h, p, MODELS[0]!))!.key).not.toBe(up.key)
   expect(await startServer(host(false).h, p, MODELS[0]!)).toBeUndefined()
   expect(await startServer(host(true, true).h, p, MODELS[0]!)).toBeUndefined() // the child exits at once
+})
+
+// Made-up Orca notes, in the shapes Orca types into a chat (ids are fake).
+const NOTE = 'You have 1 orchestration message. Run `orca orchestration check --terminal term_ab12cd34-0000-4000-8000-000000000000`.'
+
+test('Orca notes: a few fixed words with a short id, no model; the gist ask tells the model how to name a bot message', () => {
+  expect(injected(NOTE)).toBe('Orca: 1 new message for term ab12')
+  expect(injected('You have 3 orchestration messages (reply, question). Run `orca orchestration check --terminal term_77aa0000`.')).toBe('Orca: 3 new messages (reply, question) for term 77aa')
+  expect(injected('You have new orchestration messages. Read them with the `check` command above, then continue.')).toBe('Orca: new messages')
+  expect(injected('\nYou have 2 new orchestration messages after delivery msg_1, which you have not acknowledged. Run `orca orchestration check --terminal term_ff00aa11`.')).toBe('Orca: 2 new messages, not acked for term ff00')
+  expect(injected('fix the orca orchestration message rows in the band')).toBeUndefined() // the owner talking about Orca is a prompt
+  expect(promptLine(NOTE)).toBe('Orca: 1 new message for term ab12')
+  expect(isPending({ text: `${NOTE} ${'x'.repeat(60)}` })).toBe(false) // never sent to the model
+  for (const s of [sumSystem(100), BRIEF_SYSTEM]) expect(s).toContain('Orca: reply from term 9962')
+  // Messages from another chat or an agent: the sender in front, the text kept (a long one still goes to the model).
+  const chat = '<cross-session-message from="uds:/tmp/x/1.sock" from-name="docs-2" from-mode="bypass">the docs build is green, you can merge</cross-session-message>'
+  expect([sender(chat), promptLine(chat)]).toEqual(['docs-2', 'docs-2: the docs build is green, you can merge'])
+  expect(promptLine('<agent-message from="a0f00ba4c1">done, 3 files changed</agent-message>')).toBe('agent a0f0: done, 3 files changed')
+  expect([sender(NOTE), sender('fix the login button')]).toEqual(['Orca', undefined])
+})
+
+test('Orca notes never name a thread the owner typed in; back-to-back notes are one row with a count; old model gists go', async ($, on) => {
+  // Pure: notes first, then the owner's prompt: one thread, named after the owner's prompt.
+  let o = onPrompt(onPrompt(emptyObserved, NOTE), NOTE)
+  o = onPrompt(o, 'make the login page load faster on slow phones')
+  expect([o.threads.length, o.threads[0]!.first, o.threads[0]!.title]).toEqual([1, 'make the login page load faster on slow phones', 'Make login page load faster slow phones'])
+  // Saved before: the model's echo of the note as the gist and the name; the repair drops both.
+  const old = { ...o, threads: [{ ...o.threads[0]!, first: NOTE, gist: 'Running orca orchestration check --terminal term_ab12cd34' }], log: o.log.map(a => ({ ...a, gist: 'Running orca orchestration check --terminal term_ab12cd34' })) }
+  const fixed = dropEngineText(old)
+  expect([fixed.threads[0]!.first, fixed.threads[0]!.gist, fixed.log[0]!.gist]).toEqual(['make the login page load faster on slow phones', undefined, undefined])
+
+  engine(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  for (const text of [NOTE, NOTE, 'fix the login button', NOTE, NOTE, NOTE]) await $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } } as never)
+  const ui = await $.ui.mount(BAND(50, 155))
+  await ui.press({ key: 'size-expanded' })
+  await ui.press({ key: 'tab-threads' })
+  expect(timeline(await ui.drawn()).map(nameCol)).toEqual(['▸ Fix the login button', '  › Orca: 1 new message for term ab12 ×2', '  › Orca: 1 new message for term ab12 ×3'])
+  // M too: 7 rows, the column ┊ lines on every one of them.
+  await ui.press({ key: 'size-compact' })
+  const m = screen(bodyOf(await ui.drawn()), 150)
+  expect([m.length, new Set(m.map(bars)).size]).toEqual([7, 1])
+  await ui.unmount()
 })
