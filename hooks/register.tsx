@@ -1,7 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, ModelCompleteRequest, ModelCompleteResult, Register, SessionMessage, ToolCallInput, ToolCallResult } from 'claude-code'
 
-import type { Activity, ArtifactRow, Artifacts, Band, Observed, Summary, SummaryCache, Tab, Thread, Todo } from '../types'
+import type { Activity, ArtifactRow, Artifacts, Band, Observed, Settings, Summary, SummaryCache, Tab, Thread, Todo } from '../types'
+import { complete as localComplete, deleteModel, getModel, isDownloaded, keeper, MODELS, modelOf, startServer, type Host as LocalHost, type LocalModel, type Platform } from './local'
 import {
   demoArtifacts, demoObserved, demoSummary, sortSummary, touchTodos, emptyObserved, hash, isTestCommand, onAgent, onArtifact, onCommit, onEdit,
   dropEngineText, isEngineText, clearErrors, isQuietExit, noticeOf, promptLine, untag, onNotice, onError, onPlan, onPrompt, onTest, onTodos, onTurnEnd, parseSummary, sentLabel, daysAgo, short, stamp, timeOf, transcriptTimes, type Times, unlist, testResult, SUMMARY_SYSTEM, summaryInput,
@@ -16,6 +17,12 @@ const summary = atom({ plugin: 'whatcha-doing', key: 'summary' } as const, { key
 const demo = atom({ plugin: 'whatcha-doing', key: 'isDemo' } as const, false, { shape: 'demo-1' })
 const band = atom({ plugin: 'whatcha-doing', key: 'band' } as const, { mode: 'collapsed' } as Band, { shape: 'band-2' })
 const artifacts = atom({ plugin: 'whatcha-doing', key: 'artifacts' } as const, { key: '', rows: [] } as Artifacts, { shape: 'artifacts-1' })
+/** Summary's model when nothing is picked: Haiku until a local model writes usable Summary JSON (none did on the lin1 test). */
+export const SUMMARY_USES: Settings['summaryUses'] = 'haiku'
+export const DEFAULT_SETTINGS: Settings = { summary: true, summaryUses: SUMMARY_USES, gists: '', keep: 5, icons: 'nf' }
+const settingsAtom = atom({ plugin: 'whatcha-doing', key: 'settings' } as const, DEFAULT_SETTINGS, { shape: 'settings-1' })
+/** The header's icons: Nerd Font robot (gists), person (typed prompts), cog (settings); Plain for fonts without them. */
+export const ICONS = { nf: { ai: '\u{F06A9}', me: '\u{F0004}', cog: '' }, plain: { ai: 'AI', me: 'Me', cog: '⚙' } } as const
 /** M body rows: the few most useful lines of the shown tab. */
 export const COMPACT_ROWS = 6
 /** L body rows: 30% of the terminal, at least twice M (12) and at most 24; the engine's maxRows caps it too. */
@@ -31,24 +38,26 @@ type SummaryIo = {
   now(): Promise<number>
   /** Redraws the band every second while Haiku runs, so the progress bar moves; returns what stops it. */
   tick(): () => void
+  settings(): Promise<Settings>
 }
 
-/** The one place a model is called: only when the Summary tab is shown, or on Refresh. */
+/** The one place Haiku is called: only when the Summary tab is shown, or on Refresh; never with the tab Off. */
 async function showSummary(io: SummaryIo, force = false) {
-  const [isDemo, o, was] = await io.state()
-  if (isDemo) return
+  const [[isDemo, o, was], s] = await Promise.all([io.state(), io.settings()])
+  if (isDemo || !s.summary) return
   const input = summaryInput(o)
   const key = hash(input)
   if (was.isLoading || (!force && was.key === key)) return
   if (o.threads.length === 0) return void (await io.set({ key, error: 'Nothing to sum up yet.' }))
-  await io.set({ key, summary: was.summary, isLoading: true, startedAt: await io.now() })
+  const by = s.summaryUses === 'local' ? 'the local model' : 'Haiku'
+  await io.set({ key, summary: was.summary, isLoading: true, startedAt: await io.now(), by })
   const stop = io.tick()
   const r = await io.complete({ model: 'haiku', system: SUMMARY_SYSTEM, prompt: summaryPrompt(input), maxTokens: SUMMARY_OUT, timeoutMs: 30000 }).finally(stop)
   let next: SummaryCache
   if (!r.isAnswered) next = { key, error: `The estimate did not come back (${r.reason}). Press Refresh.` }
   else {
     try {
-      next = { key, summary: sortSummary(parseSummary(r.text), o) }
+      next = { key, summary: sortSummary(parseSummary(r.text), o), by }
     } catch {
       next = { key, error: 'The estimate came back in a form we could not read. Press Refresh.' }
     }
@@ -124,11 +133,16 @@ export const register: Register = (on, options) => {
     }
     summarize($, owed.slice(0, 1), true)
     summarize($, owed.slice(1, LOAD_SUMS))
-    // The view (size, 🤖/👤, tab) outlives the session: one for all, or one per project folder that starts from the global one.
+    // The view (size, gists or typed prompts, tab) outlives the session: one for all, or one per project folder that starts from the global one.
     viewKey = options.rememberView === 'per project' ? `view:${e.cwd}` : 'view'
     const v = ((await $.store.get(viewKey).catch(() => undefined)) ?? (await $.store.get('view').catch(() => undefined))) as View | undefined
     if (v && ['collapsed', 'compact', 'expanded', 'min'].includes(v.mode)) await update($, band, (x): Band => ({ ...x, mode: v.mode, raw: !!v.raw }))
     if (v && TABS.some(([id]) => id === v.tab)) await update($, tabAtom, () => v.tab)
+    // Settings are global: the machine's models and fonts are the same in every project.
+    const saved = (await $.store.get('settings').catch(() => undefined)) as Partial<Settings> | undefined
+    if (saved) await update($, settingsAtom, () => ({ ...DEFAULT_SETTINGS, ...saved }))
+    plat = await detect($).catch(() => plat)
+    await refreshHave($)
     // Artifacts outlive the session: one store key per project folder.
     const key = `artifacts:${e.cwd}`
     const rows = ((await $.store.get(key).catch(() => undefined)) as ArtifactRow[] | undefined) ?? []
@@ -137,13 +151,7 @@ export const register: Register = (on, options) => {
   })
 
   on('command.run', { command: 'whatcha' }, async ($, e) => {
-    const io: SummaryIo = {
-      state: async () => [await read($, demo), await read($, observed), await read($, summary)],
-      set: c => update($, summary, () => c),
-      complete: r => $.model.complete(r),
-      now: () => $.clock.now(),
-      tick: () => { const t = $.clock.every(1000, () => $.ui.invalidate('ui.render')); return () => t.cancel() },
-    }
+    const io = summaryIo($)
     const [arg = 'open'] = e.args.trim().split(/\s+/).filter(Boolean)
     const tab = TABS.find(([id]) => id === arg)?.[0]
     if (arg === 'demo' || arg === 'live') await update($, demo, () => arg === 'demo')
@@ -151,7 +159,7 @@ export const register: Register = (on, options) => {
     else if (arg === 'all') await update($, band, (x): Band => ({ ...x, mode: 'expanded', all: !x.all }))
     else {
       if (tab) await update($, tabAtom, () => tab)
-      await update($, band, (x): Band => ({ ...x, mode: arg === 'compact' ? 'compact' : 'expanded', all: false }))
+      await update($, band, (x): Band => ({ ...x, mode: arg === 'compact' ? 'compact' : 'expanded', all: false, settings: false }))
       if ((await read($, tabAtom)) === 'summary') await showSummary(io)
     }
     await saveView($)
@@ -185,13 +193,7 @@ export const register: Register = (on, options) => {
     const r = await next(e)
     // An open Summary tab follows the work: re-ask Haiku once per turn, only when the threads changed (the key dedups).
     if (!e.agentId && (await read($, tabAtom)) === 'summary' && ['compact', 'expanded'].includes((await read($, band)).mode)) {
-      void showSummary({
-        state: async () => [await read($, demo), await read($, observed), await read($, summary)],
-        set: c => update($, summary, () => c),
-        complete: q => $.model.complete(q),
-        now: () => $.clock.now(),
-        tick: () => { const t = $.clock.every(1000, () => $.ui.invalidate('ui.render')); return () => t.cancel() },
-      }).catch(() => {})
+      void showSummary(summaryIo($)).catch(() => {})
     }
     return r
   })
@@ -217,35 +219,34 @@ export const register: Register = (on, options) => {
     if (e.props.hasSurvey) return next(e)
     // Other mods share this slot: draw theirs below ours. next(e) rejects when nothing answers beneath (tests).
     // The mods below, our state and the band read at once: one after another made every click redraw late.
-    const [below, seen, b] = await Promise.all([
+    const [below, loaded, b, set] = await Promise.all([
       next(e).catch(() => undefined),
       load({
         demo: () => read($, demo), observed: () => read($, observed), summary: () => read($, summary),
         artifacts: () => read($, artifacts), tab: () => read($, tabAtom), now: () => $.clock.now(),
       }),
       read($, band),
+      read($, settingsAtom),
     ])
-    // 👤: every prompt and thread row shows the prompt as typed; the gists stay stored for 🤖.
+    // Summary Off: no Summary tab, and a band left on it shows Threads.
+    const seen = !set.summary && loaded.tab === 'summary' ? { ...loaded, tab: 'threads' as Tab } : loaded
+    const tabs = TABS.filter(([id]) => set.summary || id !== 'summary')
+    const icons = ICONS[set.icons]
+    // Person icon: every prompt and thread row shows the prompt as typed; the gists stay stored for the robot.
     // '' (not undefined): a row with no gist shows the prompt, never the "…" of a gist on its way.
     const d = b.raw ? { ...seen, o: { ...seen.o, log: seen.o.log.map(a => ({ ...a, gist: '', brief: undefined })), threads: seen.o.threads.map(t => ({ ...t, gist: '' })) } } : seen
     const els = $.ui.resolve(e)
     const { Box, Text, Button } = els
-    const io: SummaryIo = {
-      state: async () => [await read($, demo), await read($, observed), await read($, summary)],
-      set: c => update($, summary, () => c),
-      complete: r => $.model.complete(r),
-      now: () => $.clock.now(),
-      tick: () => { const t = $.clock.every(1000, () => $.ui.invalidate('ui.render')); return () => t.cancel() },
-    }
+    const io = summaryIo($)
     const cols = e.props.bodyColumns
     const width = e.surface === 'terminal' ? cols : undefined
     const stack = (mine: NonNullable<typeof below>) => (below ? <Box flexDirection="column">{mine}{below}</Box> : mine)
     const setView = (v: Partial<Band>) => update($, band, (x): Band => ({ ...x, ...v })).then(() => saveView($))
-    const setMode = (mode: Band['mode']) => setView({ mode, all: false, scroll: 0 })
+    const setMode = (mode: Band['mode']) => setView({ mode, all: false, scroll: 0, settings: false })
     const open = async (t: Tab) => {
       await update($, tabAtom, () => t)
-      // A tab keeps a Compact band compact; from the one row it opens to Regular.
-      await setView({ mode: b.mode === 'compact' ? 'compact' : 'expanded', all: false, scroll: 0 })
+      // A tab keeps a Compact band compact; from the one row it opens to Regular. It also leaves Settings.
+      await setView({ mode: b.mode === 'compact' ? 'compact' : 'expanded', all: false, scroll: 0, settings: false })
       if (t === 'summary') await showSummary(io)
     }
     const showAll = (all: boolean) => update($, band, (x): Band => ({ ...x, all }))
@@ -296,7 +297,8 @@ export const register: Register = (on, options) => {
     const mRows = Math.max(1, Math.min(COMPACT_ROWS, e.props.maxRows - (isNarrow ? 3 : 2)))
     // The timeline window: oldest at the top, newest at the bottom; it opens on the newest (back 0).
     const shown = b.mode === 'compact' ? mRows : cap
-    const room = !isOpen || tab !== 'threads' || b.all ? 0 : roomOf(timeline(els, o, cols, act).rows.length, shown)
+    const isSettings = isOpen && !!b.settings
+    const room = !isOpen || tab !== 'threads' || b.all || isSettings ? 0 : roomOf(timeline(els, o, cols, act).rows.length, shown)
     roomNow = room
     const back = Math.min(b.scroll ?? 0, room)
     const off = room - back
@@ -307,7 +309,7 @@ export const register: Register = (on, options) => {
     const arrow = (key: string, glyph: string, can: boolean, to: number) =>
       can ? <Button key={key} plain label={` ${glyph} `} onPress={() => scrollTo(to)} /> : <Text dimColor>{` ${glyph} `}</Text>
     const [g, tone] = now ? headGlyph(o, now) : ['●', 'suggestion']
-    // 🤖 the latest prompt's 3-6 word brief (else its gist), the spinner line while the model writes it; 👤 or no gist:
+    // Robot: the latest prompt's 3-6 word brief (else its gist), the spinner line while the model writes it; person or no gist:
     // the prompt as typed, cleaned; the thread's name only when the prompt was all tags, links or paths.
     const last = now && o.log.findLast(a => a.kind === 'prompt' && a.thread === now.id)
     const wait = last && isBusy(last) ? busyText(last, act.spin) : undefined
@@ -320,25 +322,26 @@ export const register: Register = (on, options) => {
     // Groups split by a faint ┊; no gap between buttons, each padded 1 space a side, so the status keeps the room.
     const div = <Text color={FAINT}>┊</Text>
     const lit = (isOn: boolean, label: string) => (isOn ? <Text bold color="suggestion">{label}</Text> : label)
-    const face = b.raw ? '👤' : '🤖'
+    const face = b.raw ? icons.me : icons.ai
     const buttons = (
       <Box flexDirection="row" flexShrink={0}>
         {!isNarrow && <Text dimColor>│</Text>}
         {/* No hotkey labels: keys go to the prompt, the band takes clicks. */}
-        {TABS.map(([id, label]) => (
+        {tabs.map(([id, label]) => (
           // Dim tabs read as disabled: every tab is full text, the open one bold in the accent color.
-          <Button key={`tab-${id}`} label={` ${label} `} plain onPress={() => open(id)}>{lit(isOpen && tab === id, ` ${label} `)}</Button>
+          <Button key={`tab-${id}`} label={` ${label} `} plain onPress={() => open(id)}>{lit(isOpen && !isSettings && tab === id, ` ${label} `)}</Button>
         ))}
-        {isOpen && tab === 'summary' && <Button key="refresh" plain label=" ↻ " onPress={() => showSummary(io, true)} />}
+        {isOpen && !isSettings && tab === 'summary' && <Button key="refresh" plain label=" ↻ " onPress={() => showSummary(io, true)} />}
         {div}
         {SIZES.map(([mode, label]) => (
           <Button key={`size-${mode}`} label={` ${label} `} plain onPress={() => setMode(mode)}>{lit(b.mode === mode, ` ${label} `)}</Button>
         ))}
         {div}
-        {/* 🤖 gists, 👤 the prompts as typed. The emoji is 2 columns wide: a 4-wide box holds " 🤖 " in any engine. */}
-        <Box width={4} flexShrink={0}>
-          <Button key="raw" plain label={` ${face} `} onPress={() => setView({ raw: !b.raw })} />
-        </Box>
+        {/* Robot: gists; person: the prompts as typed. Then the cog: Settings in the band body (from S or M it opens L). */}
+        <Button key="raw" plain label={` ${face} `} onPress={() => setView({ raw: !b.raw })} />
+        <Button key="settings" plain label={` ${icons.cog} `} onPress={() => setView(isSettings ? { settings: false } : { settings: true, mode: 'expanded', all: false, scroll: 0 })}>
+          {lit(isSettings, ` ${icons.cog} `)}
+        </Button>
         {room > 0 && div}
         {room > 0 && arrow('top', '⤒', back < room, room)}
         {room > 0 && arrow('up', '▲', back < room, back + page)}
@@ -363,8 +366,14 @@ export const register: Register = (on, options) => {
     // Push, not overlay: an absolute Box with a negative top is clipped to the band, so it cannot paint over the chat.
     const rule = <Text dimColor wrap="truncate-end">{'─'.repeat(cols)}</Text>
     // M keeps its full height on every tab, however few rows there are: switching tabs or a new row moves nothing.
-    const main = b.mode === 'compact' ? <Box flexDirection="column" height={mRows}>{brief(els, d, act, cols, off, mRows)}</Box> : body(els, d, act, cap, cols, b.all ? 0 : off)
+    const main = isSettings ? settingsView(els, set, cols, settingsActs($, set)) : b.mode === 'compact' ?<Box flexDirection="column" height={mRows}>{brief(els, d, act, cols, off, mRows)}</Box> : body(els, d, act, cap, cols, b.all ? 0 : off)
     return stack(<Box flexDirection="column" width={width}>{row}{rule}{main}</Box>)
+  }).catch(($, e, next) => next(e))
+
+  // "Always" keeps the local server up until here; the module unloading would end it too.
+  on('session.end', async ($, e, next) => {
+    hot.stop()
+    return next(e)
   }).catch(($, e, next) => next(e))
 
   // The wheel over the band moves the timeline like ▲ ▼, a row a tick; the engine's own window stays put.
@@ -479,8 +488,17 @@ async function saveView($: EngineInterface): Promise<void> {
   await $.store.set(viewKey, { mode: b.mode, raw: !!b.raw, tab } satisfies View).catch(() => {})
 }
 
-/** One on-device model call (onDevice reads only HOME, the helper source and its binary). */
-function ask($: EngineInterface, system: string, text: string): Promise<string | null | undefined> {
+/**
+ * One gist model call, by the Gists setting: Apple's on-device model, or a local model through llama-server.
+ * null: no model can answer here (none picked, or not downloaded); undefined: no answer this time.
+ */
+async function ask($: EngineInterface, system: string, text: string): Promise<string | null | undefined> {
+  const s = await read($, settingsAtom)
+  const g = gistModel(s)
+  if (g !== 'apple') {
+    const m = modelOf(g)
+    return m && have.has(m.id) ? localAsk($, m, s, system, untag(text).slice(0, 4000), 120) : null
+  }
   const host = {
     plugin: { root: $.plugin.root },
     // The engine wants a literal name here; HOME is the only one onDevice reads.
@@ -490,6 +508,192 @@ function ask($: EngineInterface, system: string, text: string): Promise<string |
   } as unknown as Parameters<typeof onDevice>[0]
   // 4000 chars is about 1000 tokens, well inside the model's 4096: a long dictated prompt is cut, never skipped (about 8 s).
   return onDevice(host, system, untag(text).slice(0, 4000))
+}
+
+// ---- local models and the Settings view ----
+
+// shortcut: one machine, server and download list per process, like roomNow; key them per session if bands multiply.
+let plat: Platform = { os: 'mac', arch: 'arm64', cache: '' }
+/** Local models whose file is on disk at its full size. */
+const have = new Set<string>()
+/** Gets running: model id to percent done. */
+const getting = new Map<string, number>()
+const hot = keeper()
+
+/** The gist model: the picked one, else Apple on a Mac, else '' (none until a Get). */
+export const gistModel = (s: Settings, os = plat.os) => (s.gists === 'apple' ? (os === 'mac' ? 'apple' : '') : s.gists) || (os === 'mac' ? 'apple' : '')
+const keepMs = (s: Settings) => (s.keep < 0 ? Infinity : s.keep * 60_000)
+
+function localHost($: EngineInterface): LocalHost {
+  return {
+    run: (argv, opts) => $.process.run(argv, opts),
+    spawn: argv => $.process.spawn({ argv }),
+    fetch: (url, init) => $.http.fetch(url, init),
+    size: p => $.fs.stat(p).then(x => (x.kind === 'file' ? x.size : undefined), () => undefined),
+    sleep: ms => $.clock.sleep(ms),
+  }
+}
+
+/** This machine's OS, CPU and cache folder: Windows by its OS variable, else uname (Darwin or Linux). */
+async function detect($: EngineInterface): Promise<Platform> {
+  const [os, cpu, home, xdg, appData] = await Promise.all([
+    $.env.get('OS'), $.env.get('PROCESSOR_ARCHITECTURE'), $.env.get('HOME'), $.env.get('XDG_CACHE_HOME'), $.env.get('LOCALAPPDATA'),
+  ])
+  if (os === 'Windows_NT') return { os: 'win', arch: cpu === 'ARM64' ? 'arm64' : 'x64', cache: `${(appData ?? '').replace(/\\/g, '/')}/whatcha-doing` }
+  const u = await $.process.run(['uname', '-sm']).then(r => r.stdout, () => '')
+  const isLinux = /^Linux/.test(u)
+  return { os: isLinux ? 'linux' : 'mac', arch: /x86_64|amd64/i.test(u) ? 'x64' : 'arm64', cache: isLinux ? `${xdg || `${home}/.cache`}/whatcha-doing` : `${home}/Library/Caches/whatcha-doing` }
+}
+
+async function refreshHave($: EngineInterface): Promise<void> {
+  const h = localHost($)
+  for (const m of MODELS) (await isDownloaded(h, plat, m).catch(() => false)) ? have.add(m.id) : have.delete(m.id)
+}
+
+/** One call to a local model through the shared server, kept hot by the "Keep model loaded" setting. */
+function localAsk($: EngineInterface, m: LocalModel, s: Settings, system: string, text: string, maxTokens: number): Promise<string | undefined> {
+  const h = localHost($)
+  const io = { start: () => startServer(h, plat, m), after: (ms: number, f: () => void) => $.clock.after(ms, f) }
+  return hot.use(m.id, keepMs(s), io, port => localComplete(h, port, m, system, text, maxTokens))
+}
+
+/** The Summary's model call: Haiku, or the local model ("Local (experimental)"), whose reply goes through the same parser. */
+async function summaryComplete($: EngineInterface, r: ModelCompleteRequest): Promise<ModelCompleteResult> {
+  const s = await read($, settingsAtom)
+  if (s.summaryUses !== 'local') return $.model.complete(r)
+  const m = [modelOf(gistModel(s)), ...MODELS].find(x => x && have.has(x.id))
+  const str = (x: string | readonly { text: string }[] = '') => (typeof x === 'string' ? x : x.map(b => b.text).join('\n'))
+  const text = m ? await localAsk($, m, s, str(r.system), str(r.prompt), r.maxTokens ?? SUMMARY_OUT) : undefined
+  if (text !== undefined) return { isAnswered: true, text, usage: { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } as ModelCompleteResult
+  return { isAnswered: false, reason: m ? 'the local model gave no answer' : 'no local model yet, press Get in Settings' } as unknown as ModelCompleteResult
+}
+
+function summaryIo($: EngineInterface): SummaryIo {
+  return {
+    state: async () => [await read($, demo), await read($, observed), await read($, summary)],
+    set: c => update($, summary, () => c),
+    complete: r => summaryComplete($, r),
+    now: () => $.clock.now(),
+    tick: () => { const t = $.clock.every(1000, () => $.ui.invalidate('ui.render')); return () => t.cancel() },
+    settings: () => read($, settingsAtom),
+  }
+}
+
+type SettingsActs = { set(p: Partial<Settings>): unknown; get(m: LocalModel): unknown; del(m: LocalModel): unknown; use(m: LocalModel): unknown }
+function settingsActs($: EngineInterface, s: Settings): SettingsActs {
+  const set = async (p: Partial<Settings>) => {
+    const next = await update($, settingsAtom, x => ({ ...x, ...p }))
+    await $.store.set('settings', next).catch(() => {})
+    // A shorter keep time applies from the next call; Always to anything else stops a server nobody uses.
+    if (p.keep !== undefined && p.keep >= 0 && s.keep < 0) hot.stop()
+  }
+  const use = async (m: LocalModel) => {
+    await set({ gists: m.id })
+    if (!have.has(m.id)) await $.ui.toast(`Press Get on ${m.name} to download it (${size(m.bytes)}).`)
+  }
+  return {
+    set,
+    use,
+    get: async m => {
+      if (getting.has(m.id)) return
+      getting.set(m.id, 0)
+      void $.ui.invalidate('ui.render')
+      const ok = await getModel(localHost($), plat, m, n => {
+        getting.set(m.id, n)
+        void $.ui.invalidate('ui.render')
+      }).catch(() => false)
+      getting.delete(m.id)
+      if (ok) {
+        have.add(m.id)
+        // The first local model on a machine with no gist model becomes the gist model.
+        if (!gistModel(await read($, settingsAtom))) await set({ gists: m.id })
+      } else await $.ui.toast(`Could not download ${m.name}. Check the network and press Get again.`)
+      void $.ui.invalidate('ui.render')
+    },
+    del: async m => {
+      if (hot.loaded() === m.id) hot.stop()
+      await deleteModel(localHost($), plat, m)
+      have.delete(m.id)
+      if (s.gists === m.id) await set({ gists: '' })
+      void $.ui.invalidate('ui.render')
+    },
+  }
+}
+
+/** Settings grid: a 2-column indent, a 22-wide label column (a model's dot and name fill it), then the values; size and memory 10 wide. */
+export const SET_IN = 2
+export const SET_LABEL = 22
+export const SET_SIZE = 10
+export const SET_MEM = 10
+const size = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`)
+
+/**
+ * The cog's body: one list of settings (label, then each value a click target, the picked one bold in the accent
+ * color), a faint rule, then the Models table, whose columns start where the labels and values start.
+ */
+function settingsView(els: Els, s: Settings, cols: number, act: SettingsActs): JSX.Element {
+  const { Box, Text, Button } = els
+  const cell = (w: number, child: JSX.Element) => <Box width={w} flexShrink={0}>{child}</Box>
+  const gist = gistModel(s)
+  const qwen = modelOf(gist)?.family === 'qwen' ? modelOf(gist)! : MODELS.find(m => m.family === 'qwen' && have.has(m.id)) ?? MODELS[0]!
+  const gemma = MODELS.find(m => m.family === 'gemma')!
+  type Value = [key: string, label: string, isOn: boolean, press: () => unknown]
+  const rows: [string, Value[]][] = [
+    ['Summary tab', [['summary-on', 'On', s.summary, () => act.set({ summary: true })], ['summary-off', 'Off', !s.summary, () => act.set({ summary: false })]]],
+    ['Summary uses', [
+      ['uses-local', 'Local (experimental)', s.summaryUses === 'local', () => act.set({ summaryUses: 'local' })],
+      ['uses-haiku', 'Haiku', s.summaryUses === 'haiku', () => act.set({ summaryUses: 'haiku' })],
+    ]],
+    ['Gists use', [
+      ...(plat.os === 'mac' ? [['gists-apple', 'Apple Intelligence', gist === 'apple', () => act.set({ gists: 'apple' })] as Value] : []),
+      ['gists-qwen', 'Qwen', gist === qwen.id, () => act.use(qwen)],
+      ['gists-gemma', 'Gemma', gist === gemma.id, () => act.use(gemma)],
+    ]],
+    ['Keep model loaded', ([[0, 'On demand'], [5, '5 min'], [30, '30 min'], [-1, 'Always']] as const).map(([k, label]): Value => [`keep-${k < 0 ? 'always' : k}`, label, s.keep === k, () => act.set({ keep: k })])],
+    ['Icons', [['icons-nf', 'Nerd Font', s.icons === 'nf', () => act.set({ icons: 'nf' })], ['icons-plain', 'Plain', s.icons === 'plain', () => act.set({ icons: 'plain' })]]],
+  ]
+  const setting = ([label, values]: [string, Value[]]) => (
+    <Box flexDirection="row">
+      {cell(SET_IN + SET_LABEL, <Text dimColor>{IN(SET_IN)}{label}</Text>)}
+      <Box flexDirection="row" gap={2} flexShrink={1} minWidth={0}>
+        {values.map(([key, v, isOn, press]) => (
+          <Button key={key} plain label={v} onPress={press}>{isOn ? <Text bold color="suggestion">{v}</Text> : <Text dimColor>{v}</Text>}</Button>
+        ))}
+      </Box>
+    </Box>
+  )
+  const table = (name: JSX.Element, sz: string, mem: string, action: JSX.Element) => (
+    <Box flexDirection="row">
+      {cell(SET_IN + SET_LABEL, name)}
+      {cell(SET_SIZE, <Text dimColor>{sz}</Text>)}
+      {cell(SET_MEM, <Text dimColor>{mem}</Text>)}
+      {action}
+    </Box>
+  )
+  const dot = (isOn: boolean) => <Text color={isOn ? 'success' : undefined}>{isOn ? '●' : '○'} </Text>
+  const model = (m: LocalModel) => {
+    const pct = getting.get(m.id)
+    const action = pct !== undefined ? <Text color="claude">↓ {pct}%</Text>
+      : have.has(m.id) ? <Button key={`del-${m.id}`} plain label="✗ Delete" onPress={() => act.del(m)}><Text color="error">✗ Delete</Text></Button>
+      : <Button key={`get-${m.id}`} plain label="↓ Get" onPress={() => act.get(m)}><Text color="claude">↓ Get</Text></Button>
+    // The name is a click target too: it picks that exact model for gists.
+    const name = (
+      <Box flexDirection="row">
+        <Text>{IN(SET_IN)}</Text>{dot(have.has(m.id))}
+        <Button key={`use-${m.id}`} plain label={m.name} onPress={() => act.use(m)}>{gist === m.id ? <Text bold color="suggestion">{m.name}</Text> : <Text>{m.name}</Text>}</Button>
+      </Box>
+    )
+    return table(name, size(m.bytes), hot.loaded() === m.id ? 'loaded' : '-', action)
+  }
+  return (
+    <Box flexDirection="column">
+      {rows.map(setting)}
+      <Text color={FAINT} wrap="truncate-end">{IN(SET_IN)}{'─'.repeat(Math.max(0, cols - SET_IN))}</Text>
+      {table(<Text bold>{IN(SET_IN)}Models</Text>, 'size', 'memory', <Text dimColor>action</Text>)}
+      {plat.os === 'mac' && table(<Text>{IN(SET_IN)}{dot(true)}Apple Intelligence</Text>, 'built in', '-', <Text dimColor>Mac only</Text>)}
+      {MODELS.map(model)}
+    </Box>
+  )
 }
 
 // One model run at a time, in the background: a summary never blocks a prompt or a redraw.
@@ -502,7 +706,7 @@ let summing = false
 const redoing = new Set<string>()
 /** Prompts waiting to be asked again after no answer: the retry number, 1 to 3. */
 const retrying = new Map<string, number>()
-/** The row shows the spinner: the model owes this prompt its gist ('' in 👤 view, so never there). */
+/** The row shows the spinner: the model owes this prompt its gist ('' in the typed-prompts view, so never there). */
 const isBusy = (a: { kind?: string; text: string; gist?: string }) => (a.kind ?? 'prompt') === 'prompt' && a.gist === undefined && (isPending(a) || redoing.has(a.text))
 /** Waits before asking again when the model gave no answer (helper error, or the 15 s timeout while other tabs use it). */
 const RETRY_MS = [5_000, 20_000, 60_000]
@@ -946,7 +1150,7 @@ function updatingBar({ Text }: Els, c: SummaryCache, cols: number, now: number):
   return (
     <Text wrap="truncate-end">
       <Text color="suggestion">{'━'.repeat(full)}╸</Text><Text dimColor>{'─'.repeat(n - full - 1)}</Text>
-      <Text color="suggestion">  updating with Haiku  {secs} s</Text>
+      <Text color="suggestion">  updating with {c.by ?? 'Haiku'}  {secs} s</Text>
     </Text>
   )
 }
@@ -961,7 +1165,7 @@ function summaryView(els: Els, c: SummaryCache, cap: number, act: Acts, cols: nu
   const head = (
     <Text wrap="truncate-end">
       <Text bold>~{s.percent}% done</Text> <Text color="suggestion">{meter(s.percent, 10)}</Text>
-      <Text dimColor>  estimate: Haiku's guess from the task list, not measured</Text>
+      <Text dimColor>  estimate: {c.by === 'the local model' ? 'the local model' : 'Haiku'}'s guess from the task list, not measured</Text>
     </Text>
   )
   // The bar takes a row of the board's room while it shows.

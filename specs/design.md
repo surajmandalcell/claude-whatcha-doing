@@ -19,7 +19,7 @@ All looks are settled. Nothing is open.
   newest one. M always draws its full 6 rows (blank ones under short content) on every tab, so nothing below moves when a tab or the content changes.
 - **Height**: L's body is 30% of the terminal rows, at least twice M (12) and at most 24 (24 rows: 12, 50: 15, 120: 24).
   Claude Code also caps the band at half the terminal (`maxRows`).
-- **Scroll**: ` ⤒ `` ▲ `` ▼ `` ⤓ ` (3 columns wide each, no gap) sit after the 🤖 button in M and L when the
+- **Scroll**: ` ⤒ `` ▲ `` ▼ `` ⤓ ` (3 columns wide each, no gap) sit after the gists and cog buttons in M and L when the
   Threads timeline is taller than the shown rows. ▲ ▼ move it a page a click (the shown rows less 1), ▲
   back to older rows, ▼ toward the newest; ⤒ ⤓ jump to the oldest and the newest. The mouse wheel over
   the band moves it a row a tick (`ui.scroll`, the engine's own window stays put). An arrow that cannot
@@ -36,14 +36,34 @@ All looks are settled. Nothing is open.
   Claude Code gives it; the engine scrolls the rest. `Show less`, a size button, a tab, or the ring leaving
   the band goes back.
 - **Status row** (S, and the header of M and L): `▸ Now (X/N): <latest prompt>  │ tabs`, X of N threads
-  done; the glyph is the thread's own, as in the Threads tab. 🤖: the latest prompt's 3-6 word on-device brief
-  (else its gist), the same spinner line as its `›` row while the model writes it or waits to retry; 👤 or no gist: the latest prompt, cleaned. It uses all the room up to a dim │ before the tabs, the three sizes and `▾` on the right, and is cut
+  done; the glyph is the thread's own, as in the Threads tab. Robot (gists): the latest prompt's 3-6 word on-device brief
+  (else its gist), the same spinner line as its `›` row while the model writes it or waits to retry; person or no gist: the latest prompt, cleaned. It uses all the room up to a dim │ before the tabs, the three sizes and `▾` on the right, and is cut
   only at that edge. Under 120 columns the buttons take a second row.
 - **Header**: after the │, left to right with no gaps: ` Threads `` Summary `` Artifacts ` ┊ ` S `` M ``
-  L ` ┊ ` 🤖 ` ┊ ` ⤒ `` ▲ `` ▼ `` ⤓ ` ` ▾ `. Each label has 1 space each side; the ┊ dividers are `#3a3a3a`.
-- **🤖 / 👤**: one button after the sizes. 🤖 (default) shows the on-device gists; 👤 shows the prompts as
-  typed, in the status row and every thread name and prompt row, in S, M and L. 2 columns wide, in a 4-wide box.
-- **Remember view**: the size (S, M, L, hidden), 🤖/👤 and the open tab are kept in `$.store` and come
+  L ` ┊ ` robot `` cog ` ┊ ` ⤒ `` ▲ `` ▼ `` ⤓ ` ` ▾ `. Each label has 1 space each side; the ┊ dividers are `#3a3a3a`.
+- **Robot / person**: one button after the sizes, a 1-column Nerd Font glyph (U+F06A9 robot, U+F0004 person).
+  Robot (default) shows the gists; person shows the prompts as typed, in the status row and every thread
+  name and prompt row, in S, M and L. With Icons: Plain the labels are `AI` and `Me`.
+- **Cog** (U+F013, Plain `⚙`): right after it. It swaps the band body to Settings; the cog again or a tab goes
+  back. From S it opens L with Settings.
+- **Settings**: one list, label column 22 wide after 2 spaces, values left to right, 2 apart. The picked value
+  is bold in the accent color, the others dim; every value is a button. Kept in `$.store` under `settings`.
+  - Summary tab: On / Off. Off hides the tab and never calls a model for it.
+  - Summary uses: Local (experimental) / Haiku (default Haiku). Local uses the same prompt and parser; a bad
+    JSON reply is a miss.
+  - Gists use: Apple Intelligence (Mac only) / Qwen / Gemma. Default Apple on a Mac, else none until a Get.
+  - Keep model loaded: On demand / 5 min / 30 min / Always (default 5 min after the last call).
+  - Icons: Nerd Font / Plain.
+  - Then a faint ─ rule and the Models table on the same grid: `● name` fills the label column (green dot when
+    downloaded), then size, memory (`loaded` or `-`) and action, each 10 wide. Actions: `↓ Get` (blue),
+    `✗ Delete` (red), `Mac only` for Apple, `↓ 45%` while it downloads. A click on a name picks it for gists.
+- **Local models** (hooks/local.ts): llama.cpp `llama-server`, release pinned in `LLAMA_TAG`, and GGUF files,
+  one table `MODELS`: Qwen3 0.6B Q4_K_M (first, recommended), Qwen3 0.6B Q8_0, Gemma 3 270M Q8_0. Get downloads
+  with curl into the cache folder (`~/Library/Caches/whatcha-doing`, `$XDG_CACHE_HOME` or `~/.cache` +
+  `/whatcha-doing`, `%LOCALAPPDATA%\whatcha-doing`), checked by size; nothing downloads on its own. One server
+  per session for the chosen model, started on first use, stopped by the keep timer or at session end; a new
+  model stops the old one first. Qwen3 runs with thinking off.
+- **Remember view**: the size (S, M, L, hidden), gists or typed prompts, and the open tab are kept in `$.store` and come
   back in the next session. The plugin setting `rememberView` (/plugin → whatcha-doing): `global`
   (default, one view for all sessions) or `per project` (one per cwd, key `view:<cwd>`; a project with
   nothing saved starts from the global view).
@@ -151,7 +171,8 @@ All looks are settled. Nothing is open.
   change, else the thread's last time, else the newer thread and later todo; "+N more" cuts the oldest.
   While Haiku runs, a thin bar (`━━━╸────  updating with Haiku  3 s`) sits under the head and fills over
   ~8 s without reaching the end; the last board stays below it. With no estimate yet the bar shows alone.
-  Haiku runs only while this tab is shown, or on ↻ (refresh), cached until the state changes. The demo shows
+  Haiku (or the local model, when Settings say so) runs only while this tab is shown, or on ↻ (refresh),
+  cached until the state changes; the bar and head name the model that ran. The demo shows
   a real Haiku reply, frozen.
 - **Summary budget**: at most 600 input and 250 output tokens per call. The input is a compact digest
   (one line per thread with counts, at most 10 todos, only the last test and the current thread's open error, oldest lines dropped
