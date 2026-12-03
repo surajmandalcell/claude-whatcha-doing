@@ -323,6 +323,8 @@ export const register: Register = (on, options) => {
     const div = <Text color={FAINT}>┊</Text>
     const lit = (isOn: boolean, label: string) => (isOn ? <Text bold color="suggestion">{label}</Text> : label)
     const face = b.raw ? icons.me : icons.ai
+    // Nerd Font glyphs draw 2 cells wide but count as 1, so they eat the space after them: add one back.
+    const pad = (g: string) => ` ${g} ${set.icons === 'nf' ? ' ' : ''}`
     const buttons = (
       <Box flexDirection="row" flexShrink={0}>
         {!isNarrow && <Text dimColor>│</Text>}
@@ -338,9 +340,9 @@ export const register: Register = (on, options) => {
         ))}
         {div}
         {/* Robot: gists; person: the prompts as typed. Then the cog: Settings in the band body (from S or M it opens L). */}
-        <Button key="raw" plain label={` ${face} `} onPress={() => setView({ raw: !b.raw })} />
-        <Button key="settings" plain label={` ${icons.cog} `} onPress={() => setView(isSettings ? { settings: false } : { settings: true, mode: 'expanded', all: false, scroll: 0 })}>
-          {lit(isSettings, ` ${icons.cog} `)}
+        <Button key="raw" plain label={pad(face)} onPress={() => setView({ raw: !b.raw })} />
+        <Button key="settings" plain label={pad(icons.cog)} onPress={() => setView(isSettings ? { settings: false } : { settings: true, mode: 'expanded', all: false, scroll: 0 })}>
+          {lit(isSettings, pad(icons.cog))}
         </Button>
         {room > 0 && div}
         {room > 0 && arrow('top', '⤒', back < room, room)}
@@ -366,7 +368,9 @@ export const register: Register = (on, options) => {
     // Push, not overlay: an absolute Box with a negative top is clipped to the band, so it cannot paint over the chat.
     const rule = <Text dimColor wrap="truncate-end">{'─'.repeat(cols)}</Text>
     // M keeps its full height on every tab, however few rows there are: switching tabs or a new row moves nothing.
-    const main = isSettings ? settingsView(els, set, cols, settingsActs($, set)) : b.mode === 'compact' ?<Box flexDirection="column" height={mRows}>{brief(els, d, act, cols, off, mRows)}</Box> : body(els, d, act, cap, cols, b.all ? 0 : off)
+    // L and Settings keep L's full height too, empty rows at the bottom; only Show all grows past it.
+    const lRows = b.all ? undefined : cap
+    const main = isSettings ? settingsView(els, set, cols, settingsActs($, set), lRows) : b.mode === 'compact' ? <Box flexDirection="column" height={mRows}>{brief(els, d, act, cols, off, mRows)}</Box> : body(els, d, act, cap, cols, b.all ? 0 : off, lRows)
     return stack(<Box flexDirection="column" width={width}>{row}{rule}{main}</Box>)
   }).catch(($, e, next) => next(e))
 
@@ -633,8 +637,9 @@ const size = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.r
 /**
  * The cog's body: one list of settings (label, then each value a click target, the picked one bold in the accent
  * color), a faint rule, then the Models table, whose columns start where the labels and values start.
+ * tall: L's rows, a minimum, not a cut, so a short terminal never hides a setting.
  */
-function settingsView(els: Els, s: Settings, cols: number, act: SettingsActs): JSX.Element {
+function settingsView(els: Els, s: Settings, cols: number, act: SettingsActs, tall?: number): JSX.Element {
   const { Box, Text, Button } = els
   const cell = (w: number, child: JSX.Element) => <Box width={w} flexShrink={0}>{child}</Box>
   const gist = gistModel(s)
@@ -689,7 +694,7 @@ function settingsView(els: Els, s: Settings, cols: number, act: SettingsActs): J
     return table(name, size(m.bytes), hot.loaded() === m.id ? 'loaded' : '-', action)
   }
   return (
-    <Box flexDirection="column">
+    <Box flexDirection="column" minHeight={tall}>
       {rows.map(setting)}
       <Text color={FAINT} wrap="truncate-end">{IN(SET_IN)}{'─'.repeat(Math.max(0, cols - SET_IN))}</Text>
       {table(<Text bold>{IN(SET_IN)}Models</Text>, 'size', 'memory', <Text dimColor>action</Text>)}
@@ -858,13 +863,13 @@ export function ago(ms: number): string {
   return m < 48 * 60 ? `${Math.floor(m / 60)}h ago` : `${Math.floor(m / 1440)}d ago`
 }
 
-/** The open band's body for the shown tab, every list cut to `cap` rows (Infinity in the pane). */
-function body(els: Els, d: Data, act: Acts, cap: number, cols: number, off: number): JSX.Element {
+/** The open band's body for the shown tab, every list cut to `cap` rows (Infinity in the pane); tall fixes its height. */
+function body(els: Els, d: Data, act: Acts, cap: number, cols: number, off: number, tall?: number): JSX.Element {
   const { Box } = els
-  if (d.tab === 'summary') return summaryView(els, d.cache, cap, act, cols, d.now)
-  if (d.tab === 'artifacts') return <Box flexDirection="column">{fit(els, artifactRows(els, d.arts, d.now, act, cols), cap, act, 'arts')}</Box>
+  if (d.tab === 'summary') return summaryView(els, d.cache, cap, act, cols, d.now, tall)
+  if (d.tab === 'artifacts') return <Box flexDirection="column" height={tall}>{fit(els, artifactRows(els, d.arts, d.now, act, cols), cap, act, 'arts')}</Box>
   // One timeline at the full width; ▲ ▼ and the wheel move it under the pinned head, so nothing is cut.
-  return <Box flexDirection="column">{threadWindow(els, d.o, off, cols, act).slice(0, cap)}</Box>
+  return <Box flexDirection="column" height={tall}>{threadWindow(els, d.o, off, cols, act).slice(0, cap)}</Box>
 }
 
 /**
@@ -1158,12 +1163,15 @@ function updatingBar({ Text }: Els, c: SummaryCache, cols: number, now: number):
   )
 }
 
-function summaryView(els: Els, c: SummaryCache, cap: number, act: Acts, cols: number, now: number): JSX.Element {
+function summaryView(els: Els, c: SummaryCache, cap: number, act: Acts, cols: number, now: number, tall?: number): JSX.Element {
   const { Box, Text } = els
   const s = c.summary
   if (!s) {
-    if (c.isLoading) return updatingBar(els, c, cols, now)
-    return <Text color={c.error ? 'error' : undefined} dimColor={!c.error} wrap="truncate-end">{c.error ?? 'Opens with an estimate.'}</Text>
+    return (
+      <Box flexDirection="column" height={tall}>
+        {c.isLoading ? updatingBar(els, c, cols, now) : <Text color={c.error ? 'error' : undefined} dimColor={!c.error} wrap="truncate-end">{c.error ?? 'Opens with an estimate.'}</Text>}
+      </Box>
+    )
   }
   const head = (
     <Text wrap="truncate-end">
@@ -1220,7 +1228,7 @@ function summaryView(els: Els, c: SummaryCache, cap: number, act: Acts, cols: nu
     </Box>
   ))
   return (
-    <Box flexDirection="column">
+    <Box flexDirection="column" height={tall}>
       {head}
       {bar}
       {rows}

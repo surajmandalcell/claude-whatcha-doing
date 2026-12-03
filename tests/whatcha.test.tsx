@@ -264,7 +264,7 @@ test('sizes: S is the one row, M the 6 most useful lines of the tab, L at least 
   const ui = await $.ui.mount(BAND(50, 155))
   const band = async () => (await ui.drawn() as unknown as N).children[0]!
   const rows = async () => ((await band()).children[2]!.children as unknown as R[]).map(rowText)
-  expect(flat(await band())).toContain(`[ Threads ]\n[ Summary ]\n[ Artifacts ]\n┊\n[ S ]\n[ M ]\n[ L ]\n┊\n[ ${AI} ]\n[ ${COG} ]\n[ ▾ ]`) // padded 1 a side, faint ┊ between groups
+  expect(flat(await band())).toContain(`[ Threads ]\n[ Summary ]\n[ Artifacts ]\n┊\n[ S ]\n[ M ]\n[ L ]\n┊\n[ ${AI}  ]\n[ ${COG}  ]\n[ ▾ ]`) // padded 1 a side, faint ┊ between groups
   await ui.press({ key: 'size-compact' })
   // M, Threads: the top 6 rows of the timeline, the current thread first.
   const m = screen(await band(), 150)
@@ -591,11 +591,11 @@ test('thread name: the owner\'s first prompt, cleaned; the on-device name only f
   expect(timeline(await ui.drawn())[0]).toMatch(/^▸ Checkout timeout at Razorpay +┊  ↻  ┊ +┊ +\d+:\d\d, \d+d$/)
   // The person flips every row to the prompt as typed, the robot back to the gist.
   await ui.press({ key: 'raw' })
-  expect(flat(await ui.drawn())).toContain(`[ ${ME} ]`)
+  expect(flat(await ui.drawn())).toContain(`[ ${ME}  ]`)
   expect(flat(await ui.drawn())).toContain(`Now (0/1): ${said}`)
   expect(timeline(await ui.drawn())[0]).toMatch(new RegExp(`^▸ ${said} +┊  ↻  ┊ +┊ +\\d+:\\d\\d, \\d+d$`))
   await ui.press({ key: 'raw' })
-  expect(flat(await ui.drawn())).toContain(`[ ${AI} ]`)
+  expect(flat(await ui.drawn())).toContain(`[ ${AI}  ]`)
   expect([sentLabel(new Date(2026, 0, 1, 10, 42).getTime()), sentLabel(new Date(2026, 0, 1, 9, 5).getTime())]).toEqual(['sent 10:42', 'sent 9:05'])
   await ui.unmount()
   await prompt('look at the server logs too') // a step of the same thread: no second model run
@@ -1025,7 +1025,7 @@ test('view: size, gists or typed prompts, and tab come back from $.store in a ne
   engine(on, undefined, undefined, store)
   await $.session.start({ cwd: '/p', surface: 'terminal', isInteractive: true })
   const ui = await $.ui.mount(BAND())
-  expect(flat(await ui.drawn())).toContain(`[ ${ME} ]`)
+  expect(flat(await ui.drawn())).toContain(`[ ${ME}  ]`)
   expect(screen(bodyOf(await ui.drawn()), 150)[0]).toMatch(/Artifacts/)
   await ui.press({ key: 'size-expanded' })
   await ui.press({ key: 'raw' })
@@ -1173,6 +1173,25 @@ test('M keeps its full height on every tab, even with one row to show', async ($
   await ui.unmount()
 })
 
+test('L keeps its full height on every tab and in Settings, even with one row to show', async ($, on) => {
+  settingsEngine(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.prompt.submit({ text: 'fix the login button', wait: false, origin: { kind: 'composer' } } as never)
+  const ui = await $.ui.mount(BAND(50, 155))
+  await ui.press({ key: 'size-expanded' })
+  const cap = bodyCap(50)
+  for (const tab of ['tab-threads', 'tab-summary', 'tab-artifacts']) {
+    await ui.press({ key: tab })
+    const main = bodyOf(await ui.drawn()) as unknown as El
+    expect([tab, main.props?.height]).toEqual([tab, cap])
+    expect(screen(main, 150).length).toBeLessThan(cap) // short content: the empty rows are the band's, not the rows'
+    if (tab === 'tab-threads') console.log(['', `Threads, L, 150 columns, ${cap} rows:`, ...Array.from({ length: cap }, (_, i) => `|${screen(main, 150)[i] ?? ''}`)].join('\n'))
+  }
+  await ui.press({ key: 'settings' })
+  expect((bodyOf(await ui.drawn()) as unknown as El).props?.minHeight).toBe(cap)
+  await ui.unmount()
+})
+
 // A Mac (uname) where the first local model sits in the cache at its full size.
 function settingsEngine(on: On, store: Record<string, unknown> = {}) {
   engine(on, undefined, undefined, store)
@@ -1220,7 +1239,7 @@ test('icons: Plain shows AI / Me and ⚙ for terminals with no Nerd Font', async
   settingsEngine(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   const ui = await $.ui.mount(BAND(50, 155))
-  expect(flat(await ui.drawn())).toContain(`[ ${AI} ]\n[ ${COG} ]`)
+  expect(flat(await ui.drawn())).toContain(`[ ${AI}  ]\n[ ${COG}  ]`)
   await ui.press({ key: 'settings' })
   await ui.press({ key: 'icons-plain' })
   expect(flat(await ui.drawn())).toContain('[ AI ]\n[ ⚙ ]')
