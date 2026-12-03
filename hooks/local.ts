@@ -69,13 +69,18 @@ export async function getModel(h: Host, p: Platform, m: LocalModel, pct: (n: num
 
 export const deleteModel = (h: Host, p: Platform, m: LocalModel) => remove(h, p, modelPath(p, m))
 
-/** A running server: its port and the call that kills it. */
-export type Up = { port: number; stop(): void; isAlive?(): boolean }
+/** A running server: its port, its API key, and the call that kills it. */
+export type Up = { port: number; key: string; stop(): void; isAlive?(): boolean }
+const auth = (key: string) => ({ authorization: `Bearer ${key}` })
 
-/** Starts llama-server on a free-looking port and waits up to 60 s for /health; undefined when it never comes up. */
+/**
+ * Starts llama-server on a free-looking port and waits up to 60 s for it; undefined when it never comes up or exits.
+ * A fresh key per start: another process already on that port answers /v1/models with 401 or 404, so it never gets a prompt.
+ */
 export async function startServer(h: Host, p: Platform, m: LocalModel): Promise<Up | undefined> {
   const port = 39000 + Math.floor(Math.random() * 1000)
-  const child = h.spawn([serverBin(p), '-m', modelPath(p, m), '--host', '127.0.0.1', '--port', String(port), '--jinja', '-c', '4096'])
+  const key = crypto.randomUUID()
+  const child = h.spawn([serverBin(p), '-m', modelPath(p, m), '--host', '127.0.0.1', '--port', String(port), '--api-key', key, '--jinja', '-c', '4096'])
   let isOver = false
   // The loop is the child's life: drain it in the background until it ends or stop() returns it.
   void (async () => {
@@ -85,8 +90,10 @@ export async function startServer(h: Host, p: Platform, m: LocalModel): Promise<
     isOver = true
   })()
   const stop = () => void child.return(undefined).catch(() => {})
+  const isOk = (path: string) => h.fetch(`http://127.0.0.1:${port}${path}`, { headers: auth(key) }).then(r => r.ok, () => false)
+  // /health checks the key only in newer builds; /v1/models always does.
   for (let i = 0; i < 120 && !isOver; i++) {
-    if (await h.fetch(`http://127.0.0.1:${port}/health`).then(r => r.ok, () => false)) return { port, stop, isAlive: () => !isOver }
+    if ((await isOk('/health')) && (await isOk('/v1/models')) && !isOver) return { port, key, stop, isAlive: () => !isOver }
     await h.sleep(500)
   }
   stop()
@@ -94,7 +101,7 @@ export async function startServer(h: Host, p: Platform, m: LocalModel): Promise<
 }
 
 /** One chat call; Qwen3 with thinking off. The reply without any <think> block, or undefined on any failure. */
-export async function complete(h: Host, port: number, m: LocalModel, system: string, text: string, maxTokens = 120): Promise<string | undefined> {
+export async function complete(h: Host, { port, key }: Up, m: LocalModel, system: string, text: string, maxTokens = 120): Promise<string | undefined> {
   const body = {
     messages: [{ role: 'system', content: system }, { role: 'user', content: text }],
     max_tokens: maxTokens,
@@ -102,7 +109,7 @@ export async function complete(h: Host, port: number, m: LocalModel, system: str
     ...(m.family === 'qwen' ? { chat_template_kwargs: { enable_thinking: false } } : {}),
   }
   try {
-    const r = await h.fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    const r = await h.fetch(`http://127.0.0.1:${port}/v1/chat/completions`, { method: 'POST', headers: { 'content-type': 'application/json', ...auth(key) }, body: JSON.stringify(body) })
     if (!r.ok) return undefined
     const s = (JSON.parse(r.text) as { choices?: { message?: { content?: unknown } }[] }).choices?.[0]?.message?.content
     return typeof s === 'string' ? s.replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trim() || undefined : undefined
@@ -129,7 +136,7 @@ export function keeper() {
   }
   return {
     /** io comes with each call: the caller's own clock and process, since a hook's `$` ends with the hook. */
-    async use<T>(id: string, keepMs: number, io: KeepIo, f: (port: number) => Promise<T>): Promise<T | undefined> {
+    async use<T>(id: string, keepMs: number, io: KeepIo, f: (up: Up) => Promise<T>): Promise<T | undefined> {
       timer?.cancel()
       timer = undefined
       // Another model: the old server goes first, so two never hold memory at once.
@@ -148,7 +155,7 @@ export function keeper() {
       s.isUp = true
       busy++
       try {
-        return await f(up.port)
+        return await f(up)
       } finally {
         busy--
         if (!busy && srv === s) {
