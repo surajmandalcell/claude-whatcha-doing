@@ -991,6 +991,40 @@ test('loaded mid-session, the band rebuilds the threads from the transcript', as
   await ui.unmount()
 })
 
+test('a 40-prompt thread: every prompt has a row, newest in view first, ⤒ reaches prompt 2; gists only for rows that came into view', async ($, on) => {
+  const m = engine(on)
+  const text = (i: number) => `step ${i}: update the index rows for item ${i} and keep them sorted by name`
+  on('session.messages', () => ({ value: Array.from({ length: 40 }, (_, i) => ({ role: 'user', text: text(i + 1), toolUses: [] })) }) as never)
+  on('fs.read', () => ({ value: 'swift source' }))
+  on('fs.exists', () => ({ value: true }))
+  const asked: number[] = []
+  on('process.run', (_, e) => {
+    const n = /step (\d+):/.exec(String(e.init?.stdin ?? ''))?.[1]
+    if (e.argv[0]!.includes('ondevice-') && n) asked.push(+n)
+    return { value: { exitCode: 0, stdout: e.argv[0]!.includes('ondevice-') ? 'Sorted index rows kept tidy' : '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  resetOnDevice()
+  const settle = async () => { for (let i = 0; i < 5; i++) { await new Promise(r => setTimeout(r, 10)); await m.clock.advance(10) } }
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await settle()
+  expect(asked).toEqual([40]) // at load: only the newest
+  const ui = await $.ui.mount(BAND(50))
+  await ui.press({ key: 'tab-threads' })
+  await settle()
+  const low = timeline(await ui.drawn())
+  expect(low.some(l => /^ {2}› /.test(l))).toBe(true)
+  expect(low.join('\n')).not.toMatch(/step 2:/) // the newest prompts show first
+  const inView = [...new Set(asked)]
+  expect(Math.min(...inView)).toBeGreaterThan(15) // the rows below the fold were never asked
+  await ui.press({ key: 'top' })
+  await settle()
+  const top = timeline(await ui.drawn())
+  expect(top[1]).toMatch(/^ {2}› (Sorted index rows kept tidy|Step 2: update)/) // the first later prompt, right under the pinned head
+  expect(asked).toContain(2)
+  expect(new Set(asked).size).toBeLessThan(40) // rows never in view (the middle) were never asked
+  ui.unmount()
+})
+
 test('false stuck: a grep with no match after the work, then a reply, leaves the thread done and Haiku sees no error', async ($, on) => {
   // The owner's case: tests pass 25/0, the fix is committed, then a check `git log | grep -ci co-authored` prints 0, exit 1.
   const m = engine(on, e => {

@@ -119,20 +119,10 @@ export const register: Register = (on, options) => {
         }
       }).catch(() => {})
     }
-    // Rebuilt or older long prompts get their one-line summary in the background, newest first (the newest
-    // with its S row brief); ones past the cap show as typed instead of waiting on "…" forever.
-    // Ones the model never answered last time (`failed`) are asked again, inside the same cap.
-    const owed = (await read($, observed)).log.filter(a => a.kind === 'prompt' && (isPending(a) || a.failed)).reverse()
-    const late = new Set(owed.slice(LOAD_SUMS).filter(isPending).map(a => a.text))
-    const again = new Set(owed.slice(0, LOAD_SUMS).filter(a => a.failed).map(a => a.text))
-    if (late.size || again.size) {
-      await update($, observed, o => ({
-        ...o,
-        log: o.log.map(a => (a.kind !== 'prompt' ? a : late.has(a.text) ? { ...a, gist: '' } : again.has(a.text) ? { ...a, gist: undefined, failed: undefined } : a)),
-      })).catch(() => {})
-    }
-    summarize($, owed.slice(0, 1), true)
-    summarize($, owed.slice(1, LOAD_SUMS))
+    // Ones the model never answered last time (`failed`) are owed a gist again. Rebuilt or older long prompts
+    // get theirs when their row comes into view (see the draw); only the newest is asked now, with its S row brief.
+    await update($, observed, o => (o.log.some(a => a.failed) ? { ...o, log: o.log.map(a => (a.failed ? { ...a, gist: undefined, failed: undefined } : a)) } : o)).catch(() => {})
+    summarize($, (await read($, observed)).log.filter(a => a.kind === 'prompt' && isPending(a)).slice(-1), true)
     // The view (size, gists or typed prompts, tab) outlives the session: one for all, or one per project folder that starts from the global one.
     viewKey = options.rememberView === 'per project' ? `view:${e.cwd}` : 'view'
     const v = ((await $.store.get(viewKey).catch(() => undefined)) ?? (await $.store.get('view').catch(() => undefined))) as View | undefined
@@ -298,10 +288,15 @@ export const register: Register = (on, options) => {
     // The timeline window: oldest at the top, newest at the bottom; it opens on the newest (back 0).
     const shown = b.mode === 'compact' ? mRows : cap
     const isSettings = isOpen && !!b.settings
-    const room = !isOpen || tab !== 'threads' || b.all || isSettings ? 0 : roomOf(timeline(els, o, cols, act).rows.length, shown)
+    const tl = isOpen && tab === 'threads' && !isSettings ? timeline(els, o, cols, act) : undefined
+    const room = !tl || b.all ? 0 : roomOf(tl.rows.length, shown)
     roomNow = room
     const back = Math.min(b.scroll ?? 0, room)
     const off = room - back
+    // Gists only for the prompts in view, 3 rows of margin, newest first: scrolling back asks for older ones, never the whole history.
+    if (tl && summarize($, tl.acts.slice(Math.max(0, off - 3), b.all ? undefined : off + shown + 3).flatMap(a => (a ? [a] : [])).reverse())) {
+      $.clock.after(0, () => void $.ui.invalidate('ui.render'))
+    }
     // One click moves a page, less one row, so the row at the edge stays in view.
     const page = Math.max(1, shown - 1)
     const scrollTo = (n: number) => update($, band, (x): Band => ({ ...x, scroll: Math.max(0, Math.min(room, n)) }))
@@ -446,7 +441,7 @@ function observe(o: Observed, e: ToolCallInput, ran: ToolCallResult): Observed {
 }
 
 /** Prompts the band rebuilds from the transcript at most: the newest ones. */
-export const REPLAY_PROMPTS = 200
+export const REPLAY_PROMPTS = 1000
 /** A person's prompt or a task report in the transcript; tool results and engine text are not. */
 const isPrompt = (m: SessionMessage) =>
   m.role === 'user' && !m.toolResults?.length && m.text.trim() !== '' && (!isEngineText(m.text) || !!noticeOf(m.text))
@@ -712,10 +707,12 @@ const jobs: SumJob[] = []
 let summing = false
 /** Prompts a ↻ press is summing again; a long prompt with no gist is owed one anyway. */
 const redoing = new Set<string>()
+/** Prompts queued for a gist (sent, or their row came into view) and not answered yet; others wait, shown as typed. */
+const asked = new Set<string>()
 /** Prompts waiting to be asked again after no answer: the retry number, 1 to 3. */
 const retrying = new Map<string, number>()
 /** The row shows the spinner: the model owes this prompt its gist ('' in the typed-prompts view, so never there). */
-const isBusy = (a: { kind?: string; text: string; gist?: string }) => (a.kind ?? 'prompt') === 'prompt' && a.gist === undefined && (isPending(a) || redoing.has(a.text))
+const isBusy = (a: { kind?: string; text: string; gist?: string }) => (a.kind ?? 'prompt') === 'prompt' && a.gist === undefined && ((isPending(a) && asked.has(a.text)) || redoing.has(a.text))
 /** Waits before asking again when the model gave no answer (helper error, or the 15 s timeout while other tabs use it). */
 const RETRY_MS = [5_000, 20_000, 60_000]
 const SPIN = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
@@ -740,8 +737,11 @@ function queue($: EngineInterface, add: SumJob[], first: boolean): void {
  * Queues an on-device gist for each long prompt that has none. `now`: a just-sent prompt, first in line, which
  * also gets the S row's brief. `full`: the prompt as sent; the log keeps only its first 300 chars.
  */
-function summarize($: EngineInterface, prompts: Observed['log'], now = false, full?: string): void {
-  queue($, prompts.filter(isPending).map(p => ({ key: p.text, text: full ?? p.text, brief: now })), now)
+function summarize($: EngineInterface, prompts: Observed['log'], now = false, full?: string): number {
+  const add = prompts.filter(p => isPending(p) && !asked.has(p.text))
+  add.forEach(p => asked.add(p.text))
+  if (add.length) queue($, add.map(p => ({ key: p.text, text: full ?? p.text, brief: now })), now)
+  return add.length
 }
 async function drain($: EngineInterface): Promise<void> {
   summing = true
@@ -756,7 +756,7 @@ async function drain($: EngineInterface): Promise<void> {
  * prompt. No answer at all is not a bad reply: the prompt keeps its spinner and is asked again later.
  */
 async function gistOf($: EngineInterface, j: SumJob): Promise<void> {
-  if (!(await read($, observed)).log.some(a => a.kind === 'prompt' && a.text === j.key && isBusy(a))) return
+  if (!(await read($, observed)).log.some(a => a.kind === 'prompt' && a.text === j.key && isBusy(a))) return void asked.delete(j.key)
   // One line: ask() folds every space and newline into one space.
   const text = j.context ? `Earlier prompts in this chat: ${j.context}. The request: ${j.text}` : j.text
   // undefined: no answer this time; '': an answer promptSum dropped, or a Mac whose model can never answer (null).
@@ -772,6 +772,7 @@ async function gistOf($: EngineInterface, j: SumJob): Promise<void> {
   const brief = j.brief && gist ? (gist.split(' ').length <= 6 ? gist : (await sum(BRIEF_SYSTEM, 6)) || undefined) : undefined
   redoing.delete(j.key)
   retrying.delete(j.key)
+  asked.delete(j.key)
   await update($, observed, o => setSum(o, j.key, gist || j.was || '', brief))
 }
 const CONTEXT_NOTE = 'The earlier prompts are context only: give the gist of the last request.'
@@ -784,6 +785,7 @@ async function retry($: EngineInterface, j: SumJob): Promise<void> {
   }
   redoing.delete(j.key)
   retrying.delete(j.key)
+  asked.delete(j.key)
   await update($, observed, o => setSum(o, j.key, j.was ?? '', undefined, !j.was))
 }
 /** ↻: the prompt's gist again, with the chat's 3 prompts before it as context; the spinner meanwhile. */
@@ -798,8 +800,6 @@ async function redo($: EngineInterface, text: string): Promise<void> {
   const isNewest = o.log.findLast(p => p.kind === 'prompt') === a
   queue($, [{ key: text, text, brief: isNewest, context: context || undefined, was: a.gist || undefined }], true)
 }
-/** Prompts summarized at load, newest first: the rows most likely in view. */
-const LOAD_SUMS = 20
 
 /**
  * This session's transcript file cut to what transcriptTimes reads: each user line's type, timestamp, text (first
@@ -1006,16 +1006,16 @@ function row({ Box, Text }: Els, testsW: number, left: JSX.Element, redo?: JSX.E
 
 /**
  * One thread as rows, each its own line: the head (glyph, name; ↻, its turn's last test run and sent time in the columns),
- * the plan (folded to "Plan · N steps" unless current), every task, the later prompts (`› <prompt>`, the last 3) with
+ * the plan (folded to "Plan · N steps" unless current), every task, every later prompt (`› <prompt>`) with
  * a dim `⎿ <result>` line under each turn Claude replied to, then `❯ <activeForm>…` of the running task. Prompts sent
  * before the reply stack, and their one result line covers the work since the first of them. Only the newest prompt
  * of the timeline takes 2 rows.
  */
-function threadBlock(els: Els, o: Observed, t: Thread, testsW: number, cols: number, act: Acts): JSX.Element[] {
+function threadBlock(els: Els, o: Observed, t: Thread, testsW: number, cols: number, act: Acts): [JSX.Element, Activity?][] {
   const { Box, Text, Button } = els
-  // ↻ on a prompt's row: sum it up again, with the chat's earlier prompts as context.
-  const R = (left: JSX.Element, redo?: Activity, tests?: Part[], at?: number) =>
-    row(els, testsW, left, redo && <Button key={`redo-${o.log.indexOf(redo)}`} plain dimColor label=" ↻ " onPress={() => act.redo(redo.text)} />, tests, at)
+  // ↻ on a prompt's row: sum it up again, with the chat's earlier prompts as context. Each row keeps its prompt, for gists in view.
+  const R = (left: JSX.Element, redo?: Activity, tests?: Part[], at?: number): [JSX.Element, Activity?] =>
+    [row(els, testsW, left, redo && <Button key={`redo-${o.log.indexOf(redo)}`} plain dimColor label=" ↻ " onPress={() => act.redo(redo.text)} />, tests, at), redo]
   const isNow = t.id === o.current
   const steps = (t.plan ?? []).filter(s => s.mark !== '#' && s.depth === 0).length
   const [g, tone] = headGlyph(o, t)
@@ -1081,8 +1081,8 @@ function threadBlock(els: Els, o: Observed, t: Thread, testsW: number, cols: num
   const w = left - 4
   const newest = o.log.findLast(a => a.kind === 'prompt')
   const head = turns[0]?.prompts[0]
-  // The first prompt names the thread; the last 3 later ones get a row.
-  const shown = new Set(turns.flatMap(x => x.prompts).slice(1).slice(-3))
+  // The first prompt names the thread; every later one gets a row (▲ ⤒ and the wheel scroll back to them).
+  const shown = new Set(turns.flatMap(x => x.prompts).slice(1))
   // Each prompt row shows the model's gist, else the prompt; the newest wraps to 2 rows, each older one is cut at
   // the first ┊. Busy: one row, the spinner then the prompt dim, the same one row the gist then fills in place.
   const promptRows = (a: Activity) => {
@@ -1116,15 +1116,16 @@ function threadBlock(els: Els, o: Observed, t: Thread, testsW: number, cols: num
 }
 
 /** Every thread oldest first (the current one last), each its head row then its own rows; `head[i]` is row i's thread head. */
-function timeline(els: Els, o: Observed, cols: number, act: Acts): { rows: JSX.Element[]; head: number[] } {
+function timeline(els: Els, o: Observed, cols: number, act: Acts): { rows: JSX.Element[]; head: number[]; acts: (Activity | undefined)[] } {
   const testsW = testsWOf(o)
   const rows: JSX.Element[] = []
   const head: number[] = []
+  const acts: (Activity | undefined)[] = []
   for (const t of ordered(o)) {
     const at = rows.length
-    for (const r of threadBlock(els, o, t, testsW, cols, act)) { rows.push(r); head.push(at) }
+    for (const [r, a] of threadBlock(els, o, t, testsW, cols, act)) { rows.push(r); head.push(at); acts.push(a) }
   }
-  return { rows, head }
+  return { rows, head, acts }
 }
 
 /** How far ▲ ▼ can move a window of n rows: at the last offset the last row is in view. */
