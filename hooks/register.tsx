@@ -625,6 +625,9 @@ export const SET_IN = 2
 export const SET_LABEL = 22
 export const SET_SIZE = 10
 export const SET_MEM = 10
+/** Each setting's values sit in fixed columns: the first 22 wide (fits "Local (experimental)"), the rest 11 (fits "On demand"). */
+export const SET_VAL1 = 22
+export const SET_VAL = 11
 const size = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`)
 
 /**
@@ -655,8 +658,8 @@ function settingsView(els: Els, s: Settings, cols: number, act: SettingsActs): J
   const setting = ([label, values]: [string, Value[]]) => (
     <Box flexDirection="row">
       {cell(SET_IN + SET_LABEL, <Text dimColor>{IN(SET_IN)}{label}</Text>)}
-      <Box flexDirection="row" gap={2} flexShrink={1} minWidth={0}>
-        {values.map(([key, v, isOn, press]) => (
+      <Box flexDirection="row" flexShrink={1} minWidth={0}>
+        {values.map(([key, v, isOn, press], i) => cell(i ? SET_VAL : SET_VAL1,
           <Button key={key} plain label={v} onPress={press}>{isOn ? <Text bold color="suggestion">{v}</Text> : <Text dimColor>{v}</Text>}</Button>
         ))}
       </Box>
