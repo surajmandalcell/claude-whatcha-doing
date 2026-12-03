@@ -74,7 +74,7 @@ Click `▾` and the band shrinks to one small label. Click it to bring the band 
 
 ---
 
-There is more: on a Mac with Apple Intelligence, the on-device model writes short thread names and one-line gists of older prompts. The 🤖/👤 button switches between gists and your raw prompts. `/whatcha all` shows every row with no height limit.
+There is more: on a Mac with Apple Intelligence, the on-device model writes short thread names and one-line gists of older prompts. On Linux and Windows (or a Mac, if you like), Settings can download a small local model (Qwen3 0.6B or Gemma 3 270M, run by llama.cpp) for the gists, so they cost 0 Claude tokens. The robot/person button switches between gists and your raw prompts; the cog next to it opens Settings. `/whatcha all` shows every row with no height limit.
 
 ## Install
 
@@ -114,7 +114,9 @@ Click the tabs and buttons in the band. Your keys still go to the prompt.
 
 In M and L, `▲ ▼` scroll the Threads timeline a page, and `⤒ ⤓` jump to the oldest or newest row. The mouse wheel works too.
 
-**Remember view:** the size, 🤖/👤 and tab are saved; global by default, per project in `/plugin` → whatcha-doing settings.
+The icons are Nerd Font glyphs; pick Icons: Plain in Settings for `AI` / `Me` / `⚙` if your terminal font has none.
+
+**Remember view:** the size, gists or raw prompts, and tab are saved; global by default, per project in `/plugin` → whatcha-doing settings.
 
 <details>
 <summary>Slash commands</summary>
@@ -139,9 +141,10 @@ Set `WHATCHA_DEMO=1` to start in demo mode.
 ## How it works
 
 - **Hooks, no model.** Threads and Artifacts are built from Claude Code's own events. Loaded mid-session, the band rebuilds the threads from the transcript.
-- **Haiku runs only on Summary.** It runs when you open that tab or click ↻, never on its own. One call is at most 600 tokens in and 250 out, and the answer is cached until the session changes.
+- **Haiku runs only on Summary.** It runs when you open that tab or click ↻, never on its own. Settings can turn the Summary tab off (no model calls at all) or point it at the local model (experimental). One call is at most 600 tokens in and 250 out, and the answer is cached until the session changes.
 - **Haiku sees a short digest.** Thread and task names (cut to 40 characters), their states, file and commit counts, and the last test and error line. No full prompts, replies or file contents.
-- **Thread names stay on your Mac.** Apple's on-device model writes them. Nothing is sent.
+- **Thread names stay on your computer.** Apple's on-device model or the local llama.cpp model writes them. Nothing is sent.
+- **Local models download only on Get.** They live in your cache folder, and one server runs per session, stopped 5 minutes after its last call by default.
 - **Artifacts stay local.** The list is kept in the mod's local store, one list per project folder.
 
 ## Develop

@@ -2,7 +2,11 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 import { isQuietExit, DEMO_REPLY, demoObserved, planSteps, sentLabel, threadName, parseSummary, short, snippet, SUMMARY_SYSTEM, summaryInput, summaryPrompt, titleOf, testResult, isEngineText, dropEngineText, isTestCommand, noticeOf, onNotice, promptLine, promptSum, gistWords, sumSystem, daysAgo } from '../hooks/observe'
-import { bodyCap, safeHref, testCell } from '../hooks/register'
+import { bodyCap, ICONS, safeHref, testCell } from '../hooks/register'
+import { keeper, MODELS } from '../hooks/local'
+
+// The Nerd Font robot (gists), person (prompts as typed) and cog (Settings).
+const { ai: AI, me: ME, cog: COG } = ICONS.nf
 import { resetOnDevice } from '../hooks/ondevice'
 
 test('only clean https URLs become links', () => {
@@ -260,7 +264,7 @@ test('sizes: S is the one row, M the 6 most useful lines of the tab, L at least 
   const ui = await $.ui.mount(BAND(50, 155))
   const band = async () => (await ui.drawn() as unknown as N).children[0]!
   const rows = async () => ((await band()).children[2]!.children as unknown as R[]).map(rowText)
-  expect(flat(await band())).toMatch(/\[ Threads \]\n\[ Summary \]\n\[ Artifacts \]\n┊\n\[ S \]\n\[ M \]\n\[ L \]\n┊\n\[ 🤖 \]\n\[ ▾ \]/) // padded 1 a side, faint ┊ between groups
+  expect(flat(await band())).toContain(`[ Threads ]\n[ Summary ]\n[ Artifacts ]\n┊\n[ S ]\n[ M ]\n[ L ]\n┊\n[ ${AI} ]\n[ ${COG} ]\n[ ▾ ]`) // padded 1 a side, faint ┊ between groups
   await ui.press({ key: 'size-compact' })
   // M, Threads: the top 6 rows of the timeline, the current thread first.
   const m = screen(await band(), 150)
@@ -578,20 +582,20 @@ test('thread name: the owner\'s first prompt, cleaned; the on-device name only f
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await prompt('[Image #1] okay so um the customer says checkout goes to razorpay and then it just sits there and times out, can you look')
   await new Promise(r => setTimeout(r, 0))
-  // 🤖: the status row and the thread row show the model's gist; 👤 what the owner typed (tags and "okay so um" go).
+  // Robot: the status row and the thread row show the model's gist; person: what the owner typed (tags and "okay so um" go).
   const said = 'The customer says checkout goes to razorpay and then it just sits there and times out, can you look'
   expect(await status()).toContain('Now (0/1): Checkout timeout at Razorpay')
   // The thread row ends with the local clock time the prompt was sent, from the prompt.submit stamp.
   const ui = await $.ui.mount(BAND())
   await ui.press({ key: 'tab-threads' })
   expect(timeline(await ui.drawn())[0]).toMatch(/^▸ Checkout timeout at Razorpay +┊  ↻  ┊ +┊ +\d+:\d\d, \d+d$/)
-  // 👤 flips every row to the prompt as typed, 🤖 back to the gist.
+  // The person flips every row to the prompt as typed, the robot back to the gist.
   await ui.press({ key: 'raw' })
-  expect(flat(await ui.drawn())).toContain('[ 👤 ]')
+  expect(flat(await ui.drawn())).toContain(`[ ${ME} ]`)
   expect(flat(await ui.drawn())).toContain(`Now (0/1): ${said}`)
   expect(timeline(await ui.drawn())[0]).toMatch(new RegExp(`^▸ ${said} +┊  ↻  ┊ +┊ +\\d+:\\d\\d, \\d+d$`))
   await ui.press({ key: 'raw' })
-  expect(flat(await ui.drawn())).toContain('[ 🤖 ]')
+  expect(flat(await ui.drawn())).toContain(`[ ${AI} ]`)
   expect([sentLabel(new Date(2026, 0, 1, 10, 42).getTime()), sentLabel(new Date(2026, 0, 1, 9, 5).getTime())]).toEqual(['sent 10:42', 'sent 9:05'])
   await ui.unmount()
   await prompt('look at the server logs too') // a step of the same thread: no second model run
@@ -616,7 +620,7 @@ test('thread name: the owner\'s first prompt, cleaned; the on-device name only f
   expect([threadName('Name: "Fix the tax"'), threadName(''), threadName('one two three four five six seven eight')]).toEqual(['Fix the tax', undefined, undefined]) // 8 words: never cut to 6, a cut echo is a fragment
 })
 
-test('a new long prompt gets its gist with no toggle: "…" while the model runs, one retry in fewer words; 👤 flips it; S fits at 100', async ($, on) => {
+test('a new long prompt gets its gist with no toggle: "…" while the model runs, one retry in fewer words; the person icon flips it; S fits at 100', async ($, on) => {
   engine(on)
   const sent: number[] = []
   let open = () => {}
@@ -671,13 +675,13 @@ test('a new long prompt gets its gist with no toggle: "…" while the model runs
   expect(subText(m.slice(2)).slice(-2)).toEqual(['  › Fix missing prompt gists', '  › Make every new prompt get its gist'])
   // S: the 3-5 word brief, inside 100 columns; the buttons keep their own row.
   const s = await draw(100)
-  console.log(['', 'S, 100 columns, 🤖:', ...s].join('\n'))
+  console.log(['', 'S, 100 columns, gists:', ...s].join('\n'))
   expect(s[0]).toBe('▸ Now (0/1): Gist every new prompt')
-  // 👤: every row shows the prompt as typed, cut at the width; 🤖 brings the gists back.
+  // Person: every row shows the prompt as typed, cut at the width; the robot brings the gists back.
   const ui = await $.ui.mount(BAND(50, 105))
   await ui.press({ key: 'raw' })
   const raw = screen(await ui.drawn(), 100)
-  console.log(['', 'S, 100 columns, 👤:', ...raw].join('\n'))
+  console.log(['', 'S, 100 columns, as typed:', ...raw].join('\n'))
   expect(raw[0]).toMatch(/^▸ Now \(0\/1\): The gist band often shows nothing for a new prompt, I dictate a big prompt and the thr…$/) // cut at 100
   expect(raw.every(l => [...l].length <= 100)).toBe(true)
   expect(raw[1]).toContain('Threads  Summary  Artifacts')
@@ -1016,12 +1020,12 @@ test('false stuck: a grep with no match after the work, then a reply, leaves the
   ]).toEqual([true, true, false, false, false])
 })
 
-test('view: size, 🤖/👤 and tab come back from $.store in a new session, global by default', async ($, on) => {
+test('view: size, gists or typed prompts, and tab come back from $.store in a new session, global by default', async ($, on) => {
   const store: Record<string, unknown> = { view: { mode: 'compact', raw: true, tab: 'artifacts' } }
   engine(on, undefined, undefined, store)
   await $.session.start({ cwd: '/p', surface: 'terminal', isInteractive: true })
   const ui = await $.ui.mount(BAND())
-  expect(flat(await ui.drawn())).toMatch(/\[ 👤 \]/)
+  expect(flat(await ui.drawn())).toContain(`[ ${ME} ]`)
   expect(screen(bodyOf(await ui.drawn()), 150)[0]).toMatch(/Artifacts/)
   await ui.press({ key: 'size-expanded' })
   await ui.press({ key: 'raw' })
@@ -1167,4 +1171,103 @@ test('M keeps its full height on every tab, even with one row to show', async ($
     expect([tab, main.props?.height]).toEqual([tab, 6])
   }
   await ui.unmount()
+})
+
+// A Mac (uname) where the first local model sits in the cache at its full size.
+function settingsEngine(on: On, store: Record<string, unknown> = {}) {
+  engine(on, undefined, undefined, store)
+  on('process.run', (_, e) => ({ value: { exitCode: 0, stdout: e.argv[0] === 'uname' ? 'Darwin arm64\n' : '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('fs.stat', (_, e) => ({ value: { kind: 'file' as const, size: e.path.endsWith(MODELS[0]!.url.split('/').at(-1)!) ? MODELS[0]!.bytes : 0, mtimeMs: 0, isLink: false } }))
+}
+
+test('settings: the cog swaps the body to one grid; model names start with the labels, sizes with the values', async ($, on) => {
+  const store: Record<string, unknown> = {}
+  settingsEngine(on, store)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const ui = await $.ui.mount(BAND(50, 155))
+  await ui.press({ key: 'settings' }) // from S the cog opens L with Settings
+  const body = screen(bodyOf(await ui.drawn()), 150)
+  console.log(['', 'Settings, L, 150 columns:', ...body].join('\n'))
+  expect(body.slice(0, 5)).toEqual([
+    '  Summary tab           On  Off',
+    '  Summary uses          Local (experimental)  Haiku',
+    '  Gists use             Apple Intelligence  Qwen  Gemma',
+    '  Keep model loaded     On demand  5 min  30 min  Always',
+    '  Icons                 Nerd Font  Plain',
+  ])
+  // Every column of the Models table starts where its header starts, and the table where the settings start.
+  const [head, ...models] = body.slice(6)
+  const at = (s: string) => head!.indexOf(s)
+  expect([head!.indexOf('Models'), at('size'), at('memory'), at('action')]).toEqual([2, 24, 34, 44])
+  // One grid: every label and model name starts at x 2, every first value and size at x 24.
+  for (const r of [...body.slice(0, 5), head!, ...models]) expect([r.slice(0, 2), r[2] !== ' ', r[23], r[24] !== ' ']).toEqual(['  ', true, ' ', true])
+  expect(models).toEqual([
+    '  ● Apple Intelligence  built in  -         Mac only',
+    '  ● Qwen3 0.6B Q4_K_M   397 MB    -         ✗ Delete',
+    '  ○ Qwen3 0.6B Q8_0     805 MB    -         ↓ Get',
+    '  ○ Gemma 3 270M Q8_0   292 MB    -         ↓ Get',
+  ])
+  // Summary Off hides its tab and is kept; the cog again goes back to the tab.
+  await ui.press({ key: 'summary-off' })
+  expect(flat(await ui.drawn())).not.toContain('[ Summary ]')
+  expect(store['settings']).toMatchObject({ summary: false })
+  await ui.press({ key: 'settings' })
+  expect(screen(bodyOf(await ui.drawn()), 150).join('\n')).not.toContain('Keep model loaded')
+  await ui.unmount()
+})
+
+test('icons: Plain shows AI / Me and ⚙ for terminals with no Nerd Font', async ($, on) => {
+  settingsEngine(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const ui = await $.ui.mount(BAND(50, 155))
+  expect(flat(await ui.drawn())).toContain(`[ ${AI} ]\n[ ${COG} ]`)
+  await ui.press({ key: 'settings' })
+  await ui.press({ key: 'icons-plain' })
+  expect(flat(await ui.drawn())).toContain('[ AI ]\n[ ⚙ ]')
+  await ui.press({ key: 'raw' })
+  expect(flat(await ui.drawn())).toContain('[ Me ]\n[ ⚙ ]')
+  await ui.unmount()
+})
+
+test('keep hot: one server, stopped 5 min after the last call, at once on demand, never on Always; a new model swaps it', async () => {
+  let now = 0
+  const timers: { at: number; f: () => void; isOn: boolean }[] = []
+  const after = (ms: number, f: () => void) => {
+    const x = { at: now + ms, f, isOn: true }
+    timers.push(x)
+    return { cancel: () => { x.isOn = false } }
+  }
+  const tick = async (ms: number) => {
+    now += ms
+    for (const x of timers) if (x.isOn && x.at <= now) { x.isOn = false; x.f() }
+    await new Promise(r => setTimeout(r, 0))
+  }
+  const log: string[] = []
+  const io = { after, start: async (id: string) => (log.push(`start ${id}`), { port: 1, stop: () => void log.push(`stop ${id}`) }) }
+  const k = keeper()
+  const call = (id: string, keep: number) => k.use(id, keep, io, async port => port)
+  const MIN = 60_000
+  expect(await call('qwen', 5 * MIN)).toBe(1)
+  await call('qwen', 5 * MIN)
+  expect([log, k.loaded()]).toEqual([['start qwen'], 'qwen']) // one server for both calls
+  await tick(4 * MIN)
+  await call('qwen', 5 * MIN) // a call restarts the idle timer
+  await tick(4 * MIN)
+  expect(log).toEqual(['start qwen'])
+  await tick(1 * MIN)
+  expect([log, k.loaded()]).toEqual([['start qwen', 'stop qwen'], undefined])
+  log.length = 0
+  await call('qwen', 0) // on demand: stopped right after the call
+  await tick(0)
+  expect(log).toEqual(['start qwen', 'stop qwen'])
+  log.length = 0
+  await call('gemma', Infinity) // always: never stopped by time
+  await tick(600 * MIN)
+  expect(log).toEqual(['start gemma'])
+  await call('qwen', Infinity) // another model: the old server stops first
+  await tick(0)
+  expect(log).toEqual(['start gemma', 'stop gemma', 'start qwen'])
+  k.stop()
+  await tick(0)
+  expect(log.at(-1)).toBe('stop qwen')
 })
