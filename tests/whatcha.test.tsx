@@ -2,7 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import type { On } from 'claude-code'
 
 import { isQuietExit, DEMO_REPLY, demoObserved, planSteps, sentLabel, threadName, parseSummary, short, snippet, SUMMARY_SYSTEM, summaryInput, summaryPrompt, titleOf, testResult, isEngineText, dropEngineText, isTestCommand, noticeOf, onNotice, promptLine, promptSum, gistWords, sumSystem, daysAgo } from '../hooks/observe'
-import { bodyCap, ICONS, safeHref, testCell } from '../hooks/register'
+import { L_ROWS, ICONS, safeHref, testCell } from '../hooks/register'
 import { complete, keeper, MODELS, startServer } from '../hooks/local'
 
 // The Nerd Font robot (gists), person (prompts as typed) and cog (Settings).
@@ -232,14 +232,14 @@ test('▾ hides the band to an icon, and pressing it brings the row back', async
   await ui.unmount()
 })
 
-test('height: L takes 30% of the terminal rows, at least twice M (12) and at most 24; the timeline scrolls, never "+N more"; Show all, Show less', async ($, on) => {
-  expect([24, 50, 120, 1000, 10].map(bodyCap)).toEqual([12, 15, 24, 24, 12])
+test('height: L is exactly twice M (14 rows) on any terminal; the timeline scrolls, never "+N more"; Show all, Show less', async ($, on) => {
+  expect(L_ROWS).toBe(14)
   engine(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run(whatcha('demo'))
   await $.command.run(whatcha('threads'))
-  // 24 rows: 12 rows (twice M); 50 rows: 15; 120 rows: 24 allowed. The newest row is always the last one shown.
-  for (const [rows, n] of [[24, 12], [50, 15], [120, 24]] as const) {
+  // 24, 50 or 120 terminal rows: L is 14 rows every time. The newest row is always the last one shown.
+  for (const [rows, n] of [[24, 14], [50, 14], [120, 14]] as const) {
     const ui = await $.ui.mount(BAND(rows))
     const list = timeline(await ui.drawn())
     expect(list.length).toBe(n)
@@ -253,11 +253,11 @@ test('height: L takes 30% of the terminal rows, at least twice M (12) and at mos
   expect(timeline(await ui.drawn())).toContain('  ✓ Round tax per line to the cent') // the cut rows are back
   expect(flat(await ui.drawn())).toContain('[ Show less ]')
   await ui.press({ key: 'less' })
-  expect(timeline(await ui.drawn()).length).toBe(12) // back to normal
+  expect(timeline(await ui.drawn()).length).toBe(14) // back to normal
   await ui.unmount()
 })
 
-test('sizes: S is the one row, M the 6 most useful lines of the tab, L at least twice M', async ($, on) => {
+test('sizes: S is the one row, M the 7 most useful lines of the tab, L twice M', async ($, on) => {
   engine(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run(whatcha('demo'))
@@ -266,14 +266,15 @@ test('sizes: S is the one row, M the 6 most useful lines of the tab, L at least 
   const rows = async () => ((await band()).children[2]!.children as unknown as R[]).map(rowText)
   expect(flat(await band())).toContain(`[ Threads ]\n[ Summary ]\n[ Artifacts ]\n┊\n[ S ]\n[ M ]\n[ L ]\n┊\n[ ${AI}  ]\n[ ${COG}  ]\n[ ▾ ]`) // padded 1 a side, faint ┊ between groups
   await ui.press({ key: 'size-compact' })
-  // M, Threads: the top 6 rows of the timeline, the current thread first.
+  // M, Threads: the top 7 rows of the timeline, the current thread first.
   const m = screen(await band(), 150)
   console.log(['', 'Threads tab, M, 150 columns:', ...m].join('\n'))
-  // Real height: status row + hairline + 6 body rows, inside the engine's maxRows, so it never scrolls a row away.
-  expect(m).toHaveLength(8)
+  // Real height: status row + hairline + 7 body rows, inside the engine's maxRows, so it never scrolls a row away.
+  expect(m).toHaveLength(9)
   // Opens on the newest: the current thread's head pinned on top, its latest prompt and running line lowest.
   expect(subText(m.slice(2))).toEqual([
     expect.stringMatching(/^▸ Show tax on each cart line {20,}┊  ↻  ┊ +┊ +\d+:\d\d, \d+d$/),
+    '      · npm test passes',
     '  ● Add a tax column to CartTable',
     '  ○ Format it with formatMoney',
     '  ○ Add a cart table test',
@@ -282,11 +283,11 @@ test('sizes: S is the one row, M the 6 most useful lines of the tab, L at least 
   ])
   // ⤒ ▲ go back to older rows, ▼ ⤓ toward the newest; at the newest ▼ ⤓ are dim text, not buttons.
   expect(flat(await band())).toMatch(/\[ ⤒ \]\n\[ ▲ \]\n ▼ \n ⤓ /)
-  // A click moves a page (6 rows less 1); deep in a thread, that thread's head stays on the top row.
+  // A click moves a page (7 rows less 1); deep in a thread, that thread's head stays on the top row.
   for (let i = 0; i < 2; i++) await ui.press({ key: 'up' })
   const deep = subText(screen(await band(), 150).slice(2))
   expect(nameCol(deep[0]!)).toBe('✗ Fix checkout tax rounding')
-  expect(deep.slice(1)).toEqual(['  ❯ Fixing the two failing tax tests…', expect.stringMatching(/^▸ Show tax on each cart line /), '  Plan · 4 steps', '    Steps', '      1. Add a Tax column to CartTable.ts'])
+  expect(deep.slice(1)).toEqual(['  ✓ Round tax per line to the cent', '  ● Fix the two failing tax tests', '  ✗ Update the receipt snapshot', '  ❯ Fixing the two failing tax tests…', expect.stringMatching(/^▸ Show tax on each cart line /), '  Plan · 4 steps'])
   await ui.press({ key: 'top' })
   expect(heads(screen(await band(), 150).slice(2))).toEqual(['✓ Why is CI red?', '✓ Bump Node 20 to 22 in CI', '✗ Fix checkout tax rounding'])
   expect(flat(await band())).toMatch(/ ⤒ \n ▲ \n\[ ▼ \]\n\[ ⤓ \]/)
@@ -295,20 +296,20 @@ test('sizes: S is the one row, M the 6 most useful lines of the tab, L at least 
   await ui.press({ key: 'tab-summary' }) // a tab keeps the band compact
   // M shows the same columns as L, one row per task: head, 4 board rows, work left.
   const sum = screen(await band(), 150).slice(2)
-  expect(sum).toHaveLength(6)
+  expect(sum).toHaveLength(6) // 6 lines of board; the 7th row is empty
   expect(sum[1]).toMatch(/^Left 3 +Active 1 +Stuck 1 +Done 2$/)
   expect(sum[5]).toMatch(/^Work left: /)
   await ui.press({ key: 'tab-artifacts' })
   const arts = await rows()
-  expect(arts).toHaveLength(6)
+  expect(arts).toHaveLength(7)
   expect(arts[0]).toMatch(/Artifacts  ·  click copies the link\s+Created  Modified$/)
   await ui.press({ key: 'size-expanded' })
   await ui.press({ key: 'tab-threads' })
-  expect(timeline(await ui.drawn()).length).toBe(15) // L: at least twice M
+  expect(timeline(await ui.drawn()).length).toBe(14) // L: twice M
   await ui.press({ key: 'size-collapsed' })
   expect(flat(await band())).not.toContain('───') // the status row alone: no rule, no body
   await $.command.run(whatcha('compact'))
-  expect(await rows()).toHaveLength(6)
+  expect(await rows()).toHaveLength(7)
   await ui.unmount()
   // A 7-row slot under 120 columns: the header takes 2 rows, so M draws 4 and the band never scrolls a row away.
   const slot = { ...BAND(50, 105), props: { ...BAND(50, 105).props, maxRows: 7 } }
@@ -318,7 +319,7 @@ test('sizes: S is the one row, M the 6 most useful lines of the tab, L at least 
   await short.unmount()
 })
 
-test('Summary board: 4 columns at 150, 2 x 2 at 100, 1 at 60; long lines wrap to 2 in a column; M keeps 6 rows', async ($, on) => {
+test('Summary board: 4 columns at 150, 2 x 2 at 100, 1 at 60; long lines wrap to 2 in a column; M keeps 7 rows', async ($, on) => {
   engine(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run(whatcha('demo'))
@@ -1146,7 +1147,7 @@ test('Summary board is a kanban: newest first in every column, whatever order Ha
   expect(left.slice(0, 3)).toEqual(['Left 8', '○ Step 8', '○ Step 7'])
   await ui.press({ key: 'size-compact' })
   const mRows = screen(bodyOf(await ui.drawn()), 145)
-  expect(mRows.slice(1, -1).map(l => l.slice(0, 34).trim())).toEqual(['Left 8', '○ Step 8', '○ Step 7', '+6 more'])
+  expect(mRows.slice(1, -1).map(l => l.slice(0, 34).trim())).toEqual(['Left 8', '○ Step 8', '○ Step 7', '○ Step 6', '+5 more'])
   // A later change moves a task to the top: step 2 is updated now.
   await m.clock.advance(60_000)
   await $.tool.call({ tool: 'TaskUpdate', taskId: '2', status: 'in_progress' } as never)
@@ -1202,7 +1203,7 @@ test('M keeps its full height on every tab, even with one row to show', async ($
   for (const tab of ['tab-threads', 'tab-summary', 'tab-artifacts']) {
     await ui.press({ key: tab })
     const main = (bodyOf(await ui.drawn()) as { props?: { height?: number } })
-    expect([tab, main.props?.height]).toEqual([tab, 6])
+    expect([tab, main.props?.height]).toEqual([tab, 7])
   }
   await ui.unmount()
 })
@@ -1213,7 +1214,7 @@ test('L keeps its full height on every tab and in Settings, even with one row to
   await $.prompt.submit({ text: 'fix the login button', wait: false, origin: { kind: 'composer' } } as never)
   const ui = await $.ui.mount(BAND(50, 155))
   await ui.press({ key: 'size-expanded' })
-  const cap = bodyCap(50)
+  const cap = L_ROWS
   for (const tab of ['tab-threads', 'tab-summary', 'tab-artifacts']) {
     await ui.press({ key: tab })
     const main = bodyOf(await ui.drawn()) as unknown as El

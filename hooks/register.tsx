@@ -24,9 +24,9 @@ const settingsAtom = atom({ plugin: 'whatcha-doing', key: 'settings' } as const,
 /** The header's icons: Nerd Font robot (gists), person (typed prompts), cog (settings); Plain for fonts without them. */
 export const ICONS = { nf: { ai: '\u{F06A9}', me: '\u{F0004}', cog: '' }, plain: { ai: 'AI', me: 'Me', cog: '⚙' } } as const
 /** M body rows: the few most useful lines of the shown tab. */
-export const COMPACT_ROWS = 6
-/** L body rows: 30% of the terminal, at least twice M (12) and at most 24; the engine's maxRows caps it too. */
-export const bodyCap = (rows: number) => Math.max(2 * COMPACT_ROWS, Math.min(24, Math.floor(rows * 0.3)))
+export const COMPACT_ROWS = 7
+/** L body rows: exactly twice M, on any terminal; the engine's maxRows caps it too. */
+export const L_ROWS = 2 * COMPACT_ROWS
 const TABS: [Tab, string][] = [['threads', 'Threads'], ['summary', 'Summary'], ['artifacts', 'Artifacts']]
 const SIZES: [Band['mode'], string][] = [['collapsed', 'S'], ['compact', 'M'], ['expanded', 'L']]
 
@@ -282,7 +282,7 @@ export const register: Register = (on, options) => {
     const isNarrow = cols < 120
     // Room for the body: the height rule, and never past what the engine gives the band (header + hairline).
     // Show all draws every row: the band grows to all the engine gives (maxRows) and scrolls the rest.
-    const cap = b.all ? Infinity : Math.max(3, Math.min(bodyCap(e.viewport?.rows ?? 50), e.props.maxRows - (isNarrow ? 3 : 2)))
+    const cap = b.all ? Infinity : Math.max(3, Math.min(L_ROWS, e.props.maxRows - (isNarrow ? 3 : 2)))
     // M's rows: 5, and never past the engine's maxRows less the header and hairline (a taller tree scrolls, hiding rows).
     const mRows = Math.max(1, Math.min(COMPACT_ROWS, e.props.maxRows - (isNarrow ? 3 : 2)))
     // The timeline window: oldest at the top, newest at the bottom; it opens on the newest (back 0).
