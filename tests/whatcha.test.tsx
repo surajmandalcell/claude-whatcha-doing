@@ -228,14 +228,14 @@ test('▾ hides the band to an icon, and pressing it brings the row back', async
   await ui.unmount()
 })
 
-test('height: L takes 20% of the terminal rows, at most 22 and at least 3; the timeline scrolls, never "+N more"; Show all, Show less', async ($, on) => {
-  expect([24, 50, 120, 1000, 10].map(bodyCap)).toEqual([4, 10, 22, 22, 3])
+test('height: L takes 30% of the terminal rows, at least twice M (12) and at most 24; the timeline scrolls, never "+N more"; Show all, Show less', async ($, on) => {
+  expect([24, 50, 120, 1000, 10].map(bodyCap)).toEqual([12, 15, 24, 24, 12])
   engine(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run(whatcha('demo'))
   await $.command.run(whatcha('threads'))
-  // 24 rows: 4 rows; 50 rows: 10; 120 rows: 22 allowed. The newest row is always the last one shown.
-  for (const [rows, n] of [[24, 4], [50, 10], [120, 22]] as const) {
+  // 24 rows: 12 rows (twice M); 50 rows: 15; 120 rows: 24 allowed. The newest row is always the last one shown.
+  for (const [rows, n] of [[24, 12], [50, 15], [120, 24]] as const) {
     const ui = await $.ui.mount(BAND(rows))
     const list = timeline(await ui.drawn())
     expect(list.length).toBe(n)
@@ -249,11 +249,11 @@ test('height: L takes 20% of the terminal rows, at most 22 and at least 3; the t
   expect(timeline(await ui.drawn())).toContain('  ✓ Round tax per line to the cent') // the cut rows are back
   expect(flat(await ui.drawn())).toContain('[ Show less ]')
   await ui.press({ key: 'less' })
-  expect(timeline(await ui.drawn()).length).toBe(4) // back to normal
+  expect(timeline(await ui.drawn()).length).toBe(12) // back to normal
   await ui.unmount()
 })
 
-test('sizes: S is the one row, M the 6 most useful lines of the tab, L up to 20% of the rows', async ($, on) => {
+test('sizes: S is the one row, M the 6 most useful lines of the tab, L at least twice M', async ($, on) => {
   engine(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run(whatcha('demo'))
@@ -300,7 +300,7 @@ test('sizes: S is the one row, M the 6 most useful lines of the tab, L up to 20%
   expect(arts[0]).toMatch(/Artifacts  ·  click copies the link\s+Created  Modified$/)
   await ui.press({ key: 'size-expanded' })
   await ui.press({ key: 'tab-threads' })
-  expect(timeline(await ui.drawn()).length).toBe(10)
+  expect(timeline(await ui.drawn()).length).toBe(15) // L: at least twice M
   await ui.press({ key: 'size-collapsed' })
   expect(flat(await band())).not.toContain('───') // the status row alone: no rule, no body
   await $.command.run(whatcha('compact'))
@@ -737,6 +737,15 @@ test('turns: prompts sent while Claude works stack; one result line after the re
   // A new prompt after the reply starts a new turn: its row, and no line until Claude replies again.
   await prompt('now the dark tile')
   expect(timeline(await ui.drawn()).slice(-2)).toEqual(['    ⎿ 2 files changed · 1 commit', '  › Now the dark tile'])
+  // Only the last turn keeps its result line, and the one before only while the last prompt is short ("done").
+  await $.tool.call({ tool: 'Edit', file_path: '/w/src/DarkTile.tsx', old_string: 'a', new_string: 'b' } as never)
+  await reply()
+  await prompt('and make the light tile match the dark tile border too')
+  const late = timeline(await ui.drawn()).join('\n')
+  expect(late).not.toMatch(/files? changed/)
+  await $.tool.call({ tool: 'Edit', file_path: '/w/src/LightTile.tsx', old_string: 'a', new_string: 'b' } as never)
+  await reply()
+  expect(timeline(await ui.drawn()).filter(r => r.includes('⎿'))).toEqual(['    ⎿ 1 file changed'])
   await ui.unmount()
   // An on-device reply cut to 6 words ends mid-clause: not a name.
   expect([threadName('[Image #1] here reduce padding, its'), threadName('here reduce padding on tiles')]).toEqual([undefined, 'Here reduce padding on tiles'])
