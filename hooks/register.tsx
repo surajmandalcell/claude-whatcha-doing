@@ -334,9 +334,9 @@ export const register: Register = (on, options) => {
           <Button key={`size-${mode}`} label={` ${label} `} plain onPress={() => setMode(mode)}>{lit(b.mode === mode, ` ${label} `)}</Button>
         ))}
         {div}
-        {/* Robot: gists; person: the prompts as typed. Then the cog: Settings in the band body (from S or M it opens L). */}
+        {/* Robot: gists; person: the prompts as typed. Then the cog: Settings in the band body (from S or M it opens L, closing goes back). */}
         <Button key="raw" plain label={pad(face)} onPress={() => setView({ raw: !b.raw })} />
-        <Button key="settings" plain label={pad(icons.cog)} onPress={() => setView(isSettings ? { settings: false } : { settings: true, mode: 'expanded', all: false, scroll: 0 })}>
+        <Button key="settings" plain label={pad(icons.cog)} onPress={() => setView(isSettings ? { settings: false, mode: b.back ?? b.mode, back: undefined } : { settings: true, back: b.mode, mode: 'expanded', all: false, scroll: 0 })}>
           {lit(isSettings, pad(icons.cog))}
         </Button>
         {room > 0 && div}
