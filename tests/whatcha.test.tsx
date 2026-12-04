@@ -1235,6 +1235,23 @@ test('L keeps its full height on every tab and in Settings, even with one row to
   await ui.unmount()
 })
 
+test('the cog opens Settings in L and closing it goes back to the size it came from', async ($, on) => {
+  const store: Record<string, unknown> = {}
+  settingsEngine(on, store)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const ui = await $.ui.mount(BAND(50, 155))
+  for (const mode of ['collapsed', 'compact', 'expanded'] as const) {
+    await ui.press({ key: `size-${mode}` })
+    await ui.press({ key: 'settings' })
+    await ui.drawn()
+    expect([mode, (store['view'] as { mode: string }).mode]).toEqual([mode, 'expanded'])
+    await ui.press({ key: 'settings' })
+    await ui.drawn()
+    expect([mode, (store['view'] as { mode: string }).mode]).toEqual([mode, mode])
+  }
+  await ui.unmount()
+})
+
 // A Mac (uname) where the first local model sits in the cache at its full size.
 function settingsEngine(on: On, store: Record<string, unknown> = {}) {
   engine(on, undefined, undefined, store)
@@ -1274,7 +1291,7 @@ test('settings: the cog swaps the body to one grid; model names start with the l
   expect(flat(await ui.drawn())).not.toContain('[ Summary ]')
   expect(store['settings']).toMatchObject({ summary: false })
   await ui.press({ key: 'settings' })
-  expect(screen(bodyOf(await ui.drawn()), 150).join('\n')).not.toContain('Keep model loaded')
+  expect(flat(await ui.drawn())).not.toContain('Keep model loaded') // back to S, where it opened from
   await ui.unmount()
 })
 
