@@ -3,14 +3,25 @@ import { expect, test } from 'claude-code/testing'
 import { callCustom, configPath, customOf, endpoint, parseJsonc, readConfig, TEMPLATE, type CustomModel } from '../hooks/custom'
 
 const noEnv = async () => undefined
-// The template with one block uncommented, the way a person does it: drop the leading // of each line.
+// The template with one block uncommented the way an editor's Cmd+/ does it: drop the first "// " of each line, { to }.
 const uncomment = (from: string) => {
   const ls = TEMPLATE.split('\n')
-  let i = ls.findIndex(l => l.includes(from)) + 1
+  let i = ls.findIndex(l => l.includes(from))
+  while (ls[i]!.trim() !== '// {') i++
   for (; !ls[i]!.includes('// },'); i++) ls[i] = ls[i]!.replace('// ', '')
   ls[i] = ls[i]!.replace('// ', '')
   return ls.join('\n')
 }
+
+test('template: no note sits inside a block, so an uncommented block has no comments left', () => {
+  for (const from of ['OpenRouter', 'Cloudflare']) {
+    const text = uncomment(from)
+    const block = text.slice(text.indexOf('    {'), text.indexOf('    },') + 6)
+    expect(block).not.toContain('//')
+  }
+  // Each optional line, uncommented, is one valid field.
+  for (const l of TEMPLATE.split('\n').filter(l => l.startsWith('//   "'))) expect(Object.keys(parseJsonc(`{${l.replace("// ", "")}}`) as object)).toHaveLength(1)
+})
 
 test('jsonc: comments, trailing commas and // inside a URL string', () => {
   expect(parseJsonc('{ /* a */ "u": "https://x.ai/v1", // b\n "n": [1, 2,], }')).toEqual({ u: 'https://x.ai/v1', n: [1, 2] })
@@ -27,7 +38,7 @@ test('config: untouched template is no models and no error; a broken file names 
 })
 
 test('config: an uncommented block with the template key still needs a key; the cloudflare one also needs its account', async () => {
-  expect((await readConfig(uncomment('OpenRouter'), noEnv)).models.map(m => [m.name, m.error])).toEqual([['openai/gpt-4o-mini', 'needs key']])
+  expect((await readConfig(uncomment('OpenRouter'), noEnv)).models.map(m => [m.name, m.error])).toEqual([['GPT-4o mini', 'needs key']])
   const cf = uncomment('Cloudflare').replace('PASTE-YOUR-API-TOKEN', 'tok')
   expect((await readConfig(cf, noEnv)).models[0]!.error).toBe('needs accountId')
 })

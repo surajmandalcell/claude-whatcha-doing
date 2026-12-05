@@ -76,7 +76,10 @@ All looks are settled. Nothing is open.
 - **Custom models** (hooks/custom.ts): your own API models, kept in `models.jsonc` (`$XDG_CONFIG_HOME` or
   `~/.config` + `/whatcha-doing/` on Mac and Linux, `%APPDATA%\whatcha-doing\` on Windows; written 0600).
   JSONC: `//` and `/* */` comments and trailing commas are fine. The template has every block commented out
-  (so untouched it is zero models, no error); each line says REQUIRED or OPTIONAL. Fields: `provider`
+  (so untouched it is zero models, no error). Notes sit on their own lines above each block (which fields are
+  REQUIRED, which OPTIONAL, where to get the key), never inside it, so one Cmd+/ over a block's `{` to `}`
+  gives a working entry with no comment left to clean up. The optional fields are one commented line each at
+  the bottom, each under its own note, to copy into a block. Fields: `provider`
   (`openrouter` or `cloudflare`), `model`, `key` or `keyEnv` (an environment variable), `accountId`
   (Cloudflare, unless `baseUrl`), and optional `name` (default the model id), `maxTokens` (default 120 for
   gists, 250 for Summary), `temperature` (0-2), `timeoutSec` (default 30), `baseUrl`. Both call the
