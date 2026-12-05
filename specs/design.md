@@ -85,8 +85,11 @@ All looks are settled. Nothing is open.
   gists, 250 for Summary), `temperature` (0-2), `timeoutSec` (default 30), `baseUrl`. Both call the
   OpenAI-style `POST <base>/chat/completions` with a Bearer key; OpenRouter gets `reasoning: {exclude: true}`.
   A key still holding the template's `PASTE`/`YOUR-` text counts as missing. Entry errors: `needs key`,
-  `needs model`, `needs accountId`, `env X unset`, `bad provider`, `bad baseUrl`, `bad maxTokens`,
-  `bad temperature`, `bad timeoutSec`, `same name twice`. The file is read again when its time or size
+  `needs model`, `needs accountId`, `env X unset`, `provider: use openrouter` (an unknown provider, with the
+  right one when the model id or an `sk-or-` key gives it away; else `provider: openrouter or cloudflare`),
+  `bad baseUrl`, `bad maxTokens`, `bad temperature`, `bad timeoutSec`, `same name twice`. A click on a red
+  reason reads the file again: fixed, a toast says it is ready; still broken, the full reason shows in a
+  toast and the file opens. The file is read again when its time or size
   changes, and Settings redraws every 2 s while open, so a save shows with no restart. A key never shows in
   a toast or an error. Gists: a gone, broken or failed model is "no answer this time" (the retries pick it up
   once fixed). Summary never falls back to Haiku: it shows the reason, such as `OpenRouter refused the key

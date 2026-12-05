@@ -1263,6 +1263,7 @@ function settingsEngine(on: On, store: Record<string, unknown> = {}, files: Reco
   })
   on('fs.stat', (_, e) => ({ value: { kind: 'file' as const, size: files[e.path]?.length ?? (e.path.endsWith(MODELS[0]!.url.split('/').at(-1)!) ? MODELS[0]!.bytes : 0), mtimeMs: 0, isLink: false } }))
   if (Object.keys(files).length) on('fs.read', (_, e) => ({ value: files[e.path] ?? '' }))
+  if (Object.keys(files).length) on('fs.exists', (_, e) => ({ value: e.path in files }))
 }
 
 test('settings: the cog swaps the body to one grid; model names start with the labels, sizes with the values', async ($, on) => {
@@ -1311,6 +1312,8 @@ test('custom models: models.jsonc entries join the Models table; Custom picks on
     { "provider": "openrouter", "model": "anthropic/claude-3.5-haiku", "key": "sk-or-v1-PASTE-YOUR-KEY" },
   ] }`
   settingsEngine(on, store, { [FILE]: text }, { HOME: '/Users/me', CF_TOKEN: 'cf-secret' })
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => { toasts.push(String((e as { text?: unknown }).text)); return { value: undefined } })
   const sent: { url: string; body: string; auth: string }[] = []
   on('http.fetch', (_, e) => {
     const init = e.init as { body: string; headers: Record<string, string> }
@@ -1333,6 +1336,9 @@ test('custom models: models.jsonc entries join the Models table; Custom picks on
     '  ● @cf/meta/llama-3.1… api       cloudflare  Gists  Summary',
     '  ✗ anthropic/claude-3… api       openrouter  needs key',
   ])
+  // A click on the red reason checks again and, still broken, says why in full.
+  await ui.press({ key: 'custom-2-error' })
+  expect(toasts.at(-1)).toStartWith('anthropic/claude-3.5-haiku: needs key.')
   await ui.press({ key: 'custom-1-gists' })
   expect(store['settings']).toMatchObject({ gists: 'custom:@cf/meta/llama-3.1-8b-instruct' })
   await ui.press({ key: 'uses-custom' }) // no Summary pick yet: the first usable one

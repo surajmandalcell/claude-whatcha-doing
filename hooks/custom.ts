@@ -147,6 +147,11 @@ export function parseJsonc(src: string): unknown {
 
 /** Keys and ids still set to the template's text count as missing. */
 const isPlaceholder = (s: string) => /PASTE|YOUR[-_ ]/i.test(s)
+/** An unknown provider: name the right one when the model id or key gives it away ("nvidia/x:free" and sk-or- keys are OpenRouter's). */
+const providerHint = (model: string, key?: string) =>
+  model.startsWith('@cf/') ? 'provider: use cloudflare'
+  : key?.startsWith('sk-or-') || /^[\w.-]+\/[\w.:-]+$/.test(model) ? 'provider: use openrouter'
+  : 'provider: openrouter or cloudflare'
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
 const num = (v: unknown, lo: number, hi: number) => v === undefined || (typeof v === 'number' && v >= lo && v <= hi)
 
@@ -180,7 +185,7 @@ export async function readConfig(text: string, env: (name: string) => Promise<st
     const baseUrl = s('baseUrl')?.replace(/\/+$/, '')
     const error =
       raw === null || typeof raw !== 'object' || Array.isArray(raw) ? 'not a { } block'
-      : !(provider in PROVIDERS) ? 'bad provider'
+      : !(provider in PROVIDERS) ? providerHint(model, key)
       : !model ? 'needs model'
       : !key ? (keyEnv ? (ENV_NAME.test(keyEnv) ? `env ${keyEnv} unset` : 'bad keyEnv') : 'needs key')
       : provider === 'cloudflare' && !accountId && !baseUrl ? 'needs accountId'
