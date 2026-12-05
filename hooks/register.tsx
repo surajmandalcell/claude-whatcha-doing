@@ -633,7 +633,7 @@ async function openCustom($: EngineInterface, why?: string): Promise<void> {
     // It will hold API keys: only the owner may read it.
     if (plat.os !== 'win') await $.process.run(['chmod', '600', path]).catch(() => undefined)
   }
-  const argv = plat.os === 'mac' ? ['open', '-t', path] : plat.os === 'linux' ? ['xdg-open', path] : ['cmd', '/c', 'start', 'notepad', path.replace(/\//g, '\\')]
+  const argv = plat.os === 'mac' ? ['open', '-t', path] : plat.os === 'linux' ? ['xdg-open', path] : ['rundll32', 'url.dll,FileProtocolHandler', path.replace(/\//g, '\\')]
   const r = await $.process.run(argv, { timeoutMs: 10_000 }).catch(() => undefined)
   await $.ui.toast(r?.exitCode === 0 ? `${why ? `${why} ` : ''}Edit ${FILE} and save; the Models list updates.` : `Open ${path} in your editor`)
 }
