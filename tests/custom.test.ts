@@ -57,7 +57,13 @@ test('config: each entry checked on its own, with a short reason', async () => {
   ]
   const env = async (n: string) => (n === 'CF_TOKEN' ? 'secret' : undefined)
   const c = await readConfig(JSON.stringify({ models: entries }), env)
-  expect(c.models.map(m => m.error ?? 'ok')).toEqual(['ok', 'ok', 'ok', 'env UNSET_ONE unset', 'bad provider', 'needs model', 'same name twice', 'bad temperature', 'not a { } block'])
+  expect(c.models.map(m => m.error ?? 'ok')).toEqual(['ok', 'ok', 'ok', 'env UNSET_ONE unset', 'provider: openrouter or cloudflare', 'needs model', 'same name twice', 'bad temperature', 'not a { } block'])
+  // A wrong provider names the right one when the model id or key gives it away.
+  const hints = await readConfig(JSON.stringify({ models: [
+    { provider: 'nvidia', model: 'nvidia/nemotron-3.5-lightning:free', key: 'sk-or-v1-x' },
+    { provider: 'workers', model: '@cf/meta/llama-3.1-8b-instruct', key: 'k' },
+  ] }), env)
+  expect(hints.models.map(m => m.error)).toEqual(['provider: use openrouter', 'provider: use cloudflare'])
   expect(c.models[2]!.key).toBe('secret')
   expect(endpoint(c.models[1]!)).toBe('https://gateway.ai.cloudflare.com/v1/acc/gw/workers-ai/v1/chat/completions')
   expect(endpoint(c.models[2]!)).toBe('https://api.cloudflare.com/client/v4/accounts/acc/ai/v1/chat/completions')

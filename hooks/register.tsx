@@ -669,6 +669,8 @@ type SettingsActs = {
   custom(kind: 'gists' | 'summary', name?: string): unknown
   /** ⚙: opens models.jsonc, writing the template first when it is not there. */
   configure(): unknown
+  /** A red row: reads the file again; still broken, says why in full and opens it. */
+  recheck(name?: string): unknown
 }
 function settingsActs($: EngineInterface, s: Settings): SettingsActs {
   const set = async (p: Partial<Settings>) => {
@@ -685,6 +687,15 @@ function settingsActs($: EngineInterface, s: Settings): SettingsActs {
     set,
     use,
     configure: () => openCustom($),
+    recheck: async name => {
+      customCache = undefined
+      const cfg = await customModels($)
+      void $.ui.invalidate('ui.render')
+      const m = cfg.models.find(x => x.name === name)
+      const why = cfg.error ?? (m?.error && `${m.name}: ${m.error}`)
+      if (!why) return $.ui.toast(m ? `${m.name} is ready: pick Gists or Summary.` : 'Checked models.jsonc again.')
+      await openCustom($, `${why}.`)
+    },
     custom: async (kind, name) => {
       const cfg = await customModels($)
       const last = kind === 'gists' ? (s.gists.startsWith('custom:') ? s.gists.slice('custom:'.length) : undefined) : s.summaryCustom
@@ -813,8 +824,9 @@ function settingsView(els: Els, s: Settings, cols: number, act: SettingsActs, cf
           <Button key={`custom-${i}-use`} plain label={label} onPress={() => act.custom('gists', m.name)}>{isGists ? <Text bold color="suggestion">{label}</Text> : <Text>{label}</Text>}</Button>
         </Box>
       )
+    // A click reads the file again and, still broken, opens it with the reason in full.
     const action = m.error
-      ? <Text color="error" wrap="truncate-end">{m.error}</Text>
+      ? <Button key={`custom-${i}-error`} plain label={m.error} onPress={() => act.recheck(m.name)}><Text color="error" wrap="truncate-end">{m.error}</Text></Button>
       : (
         <Box flexDirection="row">
           {pick(isGists, `custom-${i}-gists`, 'Gists', () => act.custom('gists', m.name))}
@@ -832,7 +844,12 @@ function settingsView(els: Els, s: Settings, cols: number, act: SettingsActs, cf
       {plat.os === 'mac' && table(<Text>{IN(SET_IN)}{dot(true)}Apple Intelligence</Text>, 'built in', '-', <Text dimColor>Mac only</Text>)}
       {MODELS.map(model)}
       {cfg.models.map(custom)}
-      {cfg.error && <Text color="error" wrap="truncate-end">{IN(SET_IN)}{cfg.error}</Text>}
+      {cfg.error && (
+        <Box flexDirection="row">
+          <Text>{IN(SET_IN)}</Text>
+          <Button key="custom-file-error" plain label={cfg.error} onPress={() => act.recheck()}><Text color="error" wrap="truncate-end">{cfg.error}</Text></Button>
+        </Box>
+      )}
     </Box>
   )
 }
