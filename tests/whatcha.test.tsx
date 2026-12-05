@@ -1275,8 +1275,8 @@ test('settings: the cog swaps the body to one grid; model names start with the l
   console.log(['', 'Settings, L, 150 columns:', ...body].join('\n'))
   expect(body.slice(0, 5)).toEqual([
     '  Summary tab           On                    Off',
-    `  Summary uses          Local (experimental)  Haiku     Custom ${COG}`,
-    `  Gists use             Apple Intelligence    Qwen      Gemma     Custom ${COG}`,
+    `  Summary uses          Local (experimental)  Haiku     Custom  ${COG}`,
+    `  Gists use             Apple Intelligence    Qwen      Gemma     Custom  ${COG}`,
     '  Keep model loaded     On demand             5 min     30 min    Always',
     '  Icons                 Nerd Font             Plain',
   ])
