@@ -60,8 +60,8 @@ All looks are settled. Nothing is open.
     and parser; a bad JSON reply is a miss.
   - Gists use: Apple Intelligence (Mac only) / Qwen / Gemma / Custom ⚙. Default Apple on a Mac, else none until a Get.
   - Custom picks a usable models.jsonc entry: the one picked last if it is still there, else the first. With
-    none, it opens the file (like ⚙) and says why. ⚙ (the cog glyph, 2 spaces after Custom and 1 after it, one
-    more for Nerd Font) opens models.jsonc, writing the template first when the file is not there. On a Mac it
+    none, it opens the file (like ⚙) and says why. ⚙ (the cog glyph, after the `Custom ` button, which holds its
+    own right space; 1 space each side, one more after a Nerd Font glyph) opens models.jsonc, writing the template first when the file is not there. On a Mac it
     opens in the app set for .jsonc, else the first installed of VS Code, Cursor, Zed, Windsurf, Sublime Text,
     else a "choose application" dialog, never TextEdit; Linux `xdg-open`, else `code`; Windows the file's app
     or its chooser.
