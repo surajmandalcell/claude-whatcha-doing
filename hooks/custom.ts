@@ -23,7 +23,8 @@ export type CustomConfig = { models: CustomModel[]; error?: string }
 export const FILE = 'models.jsonc'
 /** Where the file lives: $XDG_CONFIG_HOME or ~/.config on Mac and Linux, %APPDATA% on Windows; undefined with no home. */
 export function configPath(os: 'mac' | 'linux' | 'win', env: { xdg?: string; home?: string; appData?: string }): string | undefined {
-  const root = os === 'win' ? env.appData?.replace(/\\/g, '/') : env.xdg || (env.home && `${env.home}/.config`)
+  const root = os === 'win' ? env.appData?.replace(/\\/g, '/') : // The XDG spec says a relative XDG_CONFIG_HOME is invalid: ignore it, never write under the session's folder.
+    (env.xdg?.startsWith('/') && env.xdg) || (env.home && `${env.home}/.config`)
   return root ? `${root}/whatcha-doing/${FILE}` : undefined
 }
 

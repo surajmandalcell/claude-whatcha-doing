@@ -57,6 +57,7 @@ test('config: each entry checked on its own, with a short reason', async () => {
   expect(configPath('linux', { home: '/home/me' })).toBe('/home/me/.config/whatcha-doing/models.jsonc')
   expect(configPath('win', { appData: 'C:\\Users\\me\\AppData\\Roaming' })).toBe('C:/Users/me/AppData/Roaming/whatcha-doing/models.jsonc')
   expect(configPath('mac', {})).toBeUndefined()
+  expect(configPath('linux', { xdg: 'rel/cfg', home: '/home/me' })).toBe('/home/me/.config/whatcha-doing/models.jsonc')
 })
 
 const M: CustomModel = { name: 'mini', provider: 'openrouter', model: 'openai/gpt-4o-mini', key: 'sk-or-v1-abc' }
