@@ -28,40 +28,50 @@ export function configPath(os: 'mac' | 'linux' | 'win', env: { xdg?: string; hom
   return root ? `${root}/whatcha-doing/${FILE}` : undefined
 }
 
+// Notes sit on their own lines, never inside a block: one Cmd+/ over a block gives a working entry.
 export const TEMPLATE = `// whatcha-doing: your own API models for Summary and Gists (Threads).
-// Uncomment one block (remove the leading // on each line), paste your key, save.
-// The Models list in Settings updates by itself. Comments and trailing commas are fine.
+// To turn one on: select its lines from { to }, press Cmd+/ (Ctrl+/ on Windows and Linux),
+// paste your key, save. The Models list in Settings updates by itself.
 // Keep this file private: it holds your keys.
 {
   "models": [
-    // ── OpenRouter ── keys: https://openrouter.ai/keys · models: https://openrouter.ai/models
+    // OpenRouter
+    // REQUIRED: provider, model, key. OPTIONAL: name, and the lines at the bottom.
+    // Key: https://openrouter.ai/keys
+    // Model ids: https://openrouter.ai/models
     // {
-    //   "provider": "openrouter",            // REQUIRED  "openrouter" or "cloudflare"
-    //   "model": "openai/gpt-4o-mini",       // REQUIRED  model id from openrouter.ai/models
-    //   "key": "sk-or-v1-PASTE-YOUR-KEY",    // REQUIRED  your API key, or leave it out and set "keyEnv"
-    //   // "keyEnv": "OPENROUTER_API_KEY",   // OPTIONAL  read the key from this environment variable instead
-    //   // "name": "GPT-4o mini",            // OPTIONAL  name in the Models list (default: the model id)
-    //   // "maxTokens": 300,                 // OPTIONAL  longest reply (default 120 for gists, 250 for Summary)
-    //   // "temperature": 0.3,               // OPTIONAL  0 to 2 (default: the provider's)
-    //   // "timeoutSec": 30,                 // OPTIONAL  give up after this many seconds (default 30)
-    //   // "baseUrl": "https://...",         // OPTIONAL  another OpenAI-style endpoint (default https://openrouter.ai/api/v1)
+    //   "provider": "openrouter",
+    //   "model": "openai/gpt-4o-mini",
+    //   "key": "sk-or-v1-PASTE-YOUR-KEY",
+    //   "name": "GPT-4o mini",
     // },
 
-    // ── Cloudflare Workers AI ── token: dash.cloudflare.com > AI > Workers AI > Use REST API
+    // Cloudflare Workers AI
+    // REQUIRED: provider, model, accountId, key. OPTIONAL: name, and the lines at the bottom.
+    // Account id and API token: dash.cloudflare.com > AI > Workers AI > Use REST API
+    // Model ids: https://developers.cloudflare.com/workers-ai/models
     // {
-    //   "provider": "cloudflare",                     // REQUIRED
-    //   "model": "@cf/meta/llama-3.1-8b-instruct",    // REQUIRED  model id from developers.cloudflare.com/workers-ai/models
-    //   "accountId": "PASTE-YOUR-ACCOUNT-ID",         // REQUIRED  your account id (not needed when baseUrl is set)
-    //   "key": "PASTE-YOUR-API-TOKEN",                // REQUIRED  your API token, or leave it out and set "keyEnv"
-    //   // "keyEnv": "CLOUDFLARE_API_TOKEN",          // OPTIONAL  read the token from this environment variable instead
-    //   // "name": "Llama 3.1 8B",                    // OPTIONAL  name in the Models list (default: the model id)
-    //   // "maxTokens": 300,                          // OPTIONAL  longest reply (default 120 for gists, 250 for Summary)
-    //   // "temperature": 0.3,                        // OPTIONAL  0 to 2 (default: the model's)
-    //   // "timeoutSec": 30,                          // OPTIONAL  give up after this many seconds (default 30)
-    //   // "baseUrl": "https://...",                  // OPTIONAL  default https://api.cloudflare.com/client/v4/accounts/<accountId>/ai/v1; an AI Gateway URL works too
+    //   "provider": "cloudflare",
+    //   "model": "@cf/meta/llama-3.1-8b-instruct",
+    //   "accountId": "PASTE-YOUR-ACCOUNT-ID",
+    //   "key": "PASTE-YOUR-API-TOKEN",
+    //   "name": "Llama 3.1 8B",
     // },
   ],
 }
+
+// OPTIONAL lines. To use one, copy it into a block (before its }) and press Cmd+/ on it.
+//
+// Read the key from an environment variable, in place of "key":
+//   "keyEnv": "OPENROUTER_API_KEY",
+// Longest reply, in tokens. Default: 120 for gists, 250 for Summary:
+//   "maxTokens": 300,
+// 0 to 2, lower is steadier. Default: the provider's:
+//   "temperature": 0.3,
+// Give up after this many seconds. Default: 30:
+//   "timeoutSec": 30,
+// Another OpenAI-style endpoint, such as a Cloudflare AI Gateway (then accountId is not needed):
+//   "baseUrl": "https://gateway.ai.cloudflare.com/v1/<account>/<gateway>/workers-ai/v1",
 `
 
 /** A JSONC parse failure: what went wrong and on which line (from 1). */
