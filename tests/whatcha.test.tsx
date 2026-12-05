@@ -36,7 +36,7 @@ const HOUR = 3_600_000
 const T0 = 1_000 * HOUR
 
 // Nothing sits beneath the plugin: these hooks stand for the engine.
-function engine(on: On, toolText = (_: Record<string, unknown>) => 'ok', toolResult = (_: Record<string, unknown>): unknown => ({}), store: Record<string, unknown> = {}, lateMs = 0) {
+function engine(on: On, toolText = (_: Record<string, unknown>) => 'ok', toolResult = (_: Record<string, unknown>): unknown => ({}), store: Record<string, unknown> = {}, lateMs = 0, env: Record<string, string> = {}) {
   let calls = 0
   let reply = SUMMARY
   let sent = ''
@@ -48,7 +48,7 @@ function engine(on: On, toolText = (_: Record<string, unknown>) => 'ok', toolRes
   on('store.delete', (_, e) => { delete store[e.key]; return { value: undefined } })
   on('store.keys', () => ({ value: Object.keys(store) }))
   on('command.register', () => ({ value: { command: 'whatcha' } }))
-  on('env.get', () => ({ value: undefined }))
+  on('env.get', (_, e) => ({ value: env[e.name] }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('prompt.submit', (_, e) => ({ text: e.text }))
   on('turn.complete', () => ({ text: '' }))
@@ -1253,10 +1253,16 @@ test('the cog opens Settings in L and closing it goes back to the size it came f
 })
 
 // A Mac (uname) where the first local model sits in the cache at its full size.
-function settingsEngine(on: On, store: Record<string, unknown> = {}) {
-  engine(on, undefined, undefined, store)
-  on('process.run', (_, e) => ({ value: { exitCode: 0, stdout: e.argv[0] === 'uname' ? 'Darwin arm64\n' : '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
-  on('fs.stat', (_, e) => ({ value: { kind: 'file' as const, size: e.path.endsWith(MODELS[0]!.url.split('/').at(-1)!) ? MODELS[0]!.bytes : 0, mtimeMs: 0, isLink: false } }))
+// files: text files on disk by path (models.jsonc); env: the variables (HOME, and what printenv answers).
+function settingsEngine(on: On, store: Record<string, unknown> = {}, files: Record<string, string> = {}, env: Record<string, string> = {}) {
+  engine(on, undefined, undefined, store, 0, env)
+  on('process.run', (_, e) => {
+    const isUnset = e.argv[0] === 'printenv' && env[e.argv[1]!] === undefined
+    const stdout = e.argv[0] === 'uname' ? 'Darwin arm64\n' : e.argv[0] === 'printenv' ? `${env[e.argv[1]!] ?? ''}\n` : ''
+    return { value: { exitCode: isUnset ? 1 : 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  on('fs.stat', (_, e) => ({ value: { kind: 'file' as const, size: files[e.path]?.length ?? (e.path.endsWith(MODELS[0]!.url.split('/').at(-1)!) ? MODELS[0]!.bytes : 0), mtimeMs: 0, isLink: false } }))
+  if (Object.keys(files).length) on('fs.read', (_, e) => ({ value: files[e.path] ?? '' }))
 }
 
 test('settings: the cog swaps the body to one grid; model names start with the labels, sizes with the values', async ($, on) => {
@@ -1269,22 +1275,22 @@ test('settings: the cog swaps the body to one grid; model names start with the l
   console.log(['', 'Settings, L, 150 columns:', ...body].join('\n'))
   expect(body.slice(0, 5)).toEqual([
     '  Summary tab           On                    Off',
-    '  Summary uses          Local (experimental)  Haiku',
-    '  Gists use             Apple Intelligence    Qwen       Gemma',
-    '  Keep model loaded     On demand             5 min      30 min     Always',
+    `  Summary uses          Local (experimental)  Haiku     Custom ${COG}`,
+    `  Gists use             Apple Intelligence    Qwen      Gemma     Custom ${COG}`,
+    '  Keep model loaded     On demand             5 min     30 min    Always',
     '  Icons                 Nerd Font             Plain',
   ])
   // Every column of the Models table starts where its header starts, and the table where the settings start.
   const [head, ...models] = body.slice(6)
   const at = (s: string) => head!.indexOf(s)
-  expect([head!.indexOf('Models'), at('size'), at('memory'), at('action')]).toEqual([2, 24, 34, 44])
-  // One grid: every label and model name starts at x 2, every first value and size at x 24; later values sit in fixed 11-wide columns from x 46.
+  expect([head!.indexOf('Models'), at('size'), at('memory'), at('action')]).toEqual([2, 24, 34, 46])
+  // One grid: every label and model name starts at x 2, every first value and size at x 24; later values sit in fixed 10-wide columns from x 46.
   for (const r of [...body.slice(0, 5), head!, ...models]) expect([r.slice(0, 2), r[2] !== ' ', r[23], r[24] !== ' ']).toEqual(['  ', true, ' ', true])
   expect(models).toEqual([
-    '  ● Apple Intelligence  built in  -         Mac only',
-    '  ● Qwen3 0.6B Q4_K_M   397 MB    -         ✗ Delete',
-    '  ○ Qwen3 0.6B Q8_0     805 MB    -         ↓ Get',
-    '  ○ Gemma 3 270M Q8_0   292 MB    -         ↓ Get',
+    '  ● Apple Intelligence  built in  -           Mac only',
+    '  ● Qwen3 0.6B Q4_K_M   397 MB    -           ✗ Delete',
+    '  ○ Qwen3 0.6B Q8_0     805 MB    -           ↓ Get',
+    '  ○ Gemma 3 270M Q8_0   292 MB    -           ↓ Get',
   ])
   // Summary Off hides its tab and is kept; the cog again goes back to the tab.
   await ui.press({ key: 'summary-off' })
@@ -1292,6 +1298,51 @@ test('settings: the cog swaps the body to one grid; model names start with the l
   expect(store['settings']).toMatchObject({ summary: false })
   await ui.press({ key: 'settings' })
   expect(flat(await ui.drawn())).not.toContain('Keep model loaded') // back to S, where it opened from
+  await ui.unmount()
+})
+
+test('custom models: models.jsonc entries join the Models table; Custom picks one, the summary goes to it', async ($, on) => {
+  const store: Record<string, unknown> = {}
+  const FILE = '/Users/me/.config/whatcha-doing/models.jsonc'
+  const text = `{ "models": [
+    // two usable ones and one still holding the template's key
+    { "provider": "openrouter", "model": "openai/gpt-4o-mini", "name": "GPT-4o mini", "key": "sk-or-v1-abc", },
+    { "provider": "cloudflare", "model": "@cf/meta/llama-3.1-8b-instruct", "accountId": "acc", "keyEnv": "CF_TOKEN" },
+    { "provider": "openrouter", "model": "anthropic/claude-3.5-haiku", "key": "sk-or-v1-PASTE-YOUR-KEY" },
+  ] }`
+  settingsEngine(on, store, { [FILE]: text }, { HOME: '/Users/me', CF_TOKEN: 'cf-secret' })
+  const sent: { url: string; body: string; auth: string }[] = []
+  on('http.fetch', (_, e) => {
+    const init = e.init as { body: string; headers: Record<string, string> }
+    sent.push({ url: e.url, body: init.body, auth: init.headers.authorization! })
+    return { value: { status: 200, ok: true, headers: {}, text: JSON.stringify({ choices: [{ message: { content: SUMMARY } }] }) } }
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  for (const cols of [80, 125]) {
+    const ui = await $.ui.mount(BAND(50, cols))
+    if (cols === 80) await ui.press({ key: 'settings' })
+    const body = screen(bodyOf(await ui.drawn()), cols - 5)
+    console.log(['', `Settings with models.jsonc, ${cols - 5} columns:`, ...body.filter(Boolean)].join('\n'))
+    expect(Math.max(...body.map(l => [...l].length))).toBeLessThanOrEqual(cols - 5)
+    await ui.unmount()
+  }
+  const ui = await $.ui.mount(BAND(50, 155)) // Settings stays open from the loop
+  const body = screen(bodyOf(await ui.drawn()), 150)
+  expect(body.slice(-3)).toEqual([
+    '  ● GPT-4o mini         api       openrouter  Gists  Summary',
+    '  ● @cf/meta/llama-3.1… api       cloudflare  Gists  Summary',
+    '  ✗ anthropic/claude-3… api       openrouter  needs key',
+  ])
+  await ui.press({ key: 'custom-1-gists' })
+  expect(store['settings']).toMatchObject({ gists: 'custom:@cf/meta/llama-3.1-8b-instruct' })
+  await ui.press({ key: 'uses-custom' }) // no Summary pick yet: the first usable one
+  expect(store['settings']).toMatchObject({ summaryUses: 'custom', summaryCustom: 'GPT-4o mini' })
+  await $.prompt.submit({ text: 'fix the login button', wait: false, origin: { kind: 'composer' } } as never)
+  await ui.press({ key: 'tab-summary' })
+  const drawn = flat(await ui.drawn())
+  expect(drawn).toContain("estimate: GPT-4o mini's guess")
+  const toSummary = sent.find(x => x.url === 'https://openrouter.ai/api/v1/chat/completions')!
+  expect([toSummary.auth, JSON.parse(toSummary.body).model, JSON.parse(toSummary.body).reasoning]).toEqual(['Bearer sk-or-v1-abc', 'openai/gpt-4o-mini', { exclude: true }])
   await ui.unmount()
 })
 
