@@ -633,10 +633,24 @@ async function openCustom($: EngineInterface, why?: string): Promise<void> {
     // It will hold API keys: only the owner may read it.
     if (plat.os !== 'win') await $.process.run(['chmod', '600', path]).catch(() => undefined)
   }
-  const argv = plat.os === 'mac' ? ['open', '-t', path] : plat.os === 'linux' ? ['xdg-open', path] : ['rundll32', 'url.dll,FileProtocolHandler', path.replace(/\//g, '\\')]
-  const r = await $.process.run(argv, { timeoutMs: 10_000 }).catch(() => undefined)
-  await $.ui.toast(r?.exitCode === 0 ? `${why ? `${why} ` : ''}Edit ${FILE} and save; the Models list updates.` : `Open ${path} in your editor`)
+  const run = (argv: string[], timeoutMs = 10_000) => $.process.run(argv, { timeoutMs }).then(r => r, () => undefined)
+  const isOpen = async (argv: string[]) => (await run(argv))?.exitCode === 0
+  let opened = false
+  if (plat.os === 'win') opened = await isOpen(['rundll32', 'url.dll,FileProtocolHandler', path.replace(/\//g, '\\')])
+  else if (plat.os === 'linux') opened = (await isOpen(['xdg-open', path])) || (await isOpen(['code', path]))
+  else {
+    // The app set for .jsonc first (none by default), then an installed code editor, then a chooser; never TextEdit.
+    opened = await isOpen(['open', path])
+    for (const id of MAC_EDITORS) opened ||= await isOpen(['open', '-b', id, path])
+    if (!opened) {
+      const app = await run(['osascript', '-e', `POSIX path of (choose application with prompt "Open ${FILE} with")`], 120_000)
+      if (app?.exitCode === 0 && app.stdout.trim()) opened = await isOpen(['open', '-a', app.stdout.trim(), path])
+    }
+  }
+  await $.ui.toast(opened ? `${why ? `${why} ` : ''}Edit ${FILE} and save; the Models list updates.` : `Open ${path} in your editor`)
 }
+/** Code editors a Mac tries by bundle id when no app is set for .jsonc: VS Code, Cursor, Zed, Windsurf, Sublime Text. */
+const MAC_EDITORS = ['com.microsoft.VSCode', 'com.todesktop.230313mixdgy', 'dev.zed.Zed', 'com.exafunction.windsurf', 'com.sublimetext.4']
 
 function summaryIo($: EngineInterface): SummaryIo {
   return {
@@ -728,8 +742,8 @@ function settingsView(els: Els, s: Settings, cols: number, act: SettingsActs, cf
   const gist = gistModel(s)
   const qwen = modelOf(gist)?.family === 'qwen' ? modelOf(gist)! : MODELS.find(m => m.family === 'qwen' && have.has(m.id)) ?? MODELS[0]!
   const gemma = MODELS.find(m => m.family === 'gemma')!
-  // The cog after Custom: like the header's, a Nerd Font glyph gets one space back (it draws 2 wide).
-  const cog = (key: string) => <Button key={key} plain label={` ${ICONS[s.icons].cog}${s.icons === 'nf' ? ' ' : ''}`} onPress={() => act.configure()} />
+  // The cog after Custom: 2 spaces from it and 1 after; a Nerd Font glyph draws 2 wide, so it gets one space more.
+  const cog = (key: string) => <Button key={key} plain label={`  ${ICONS[s.icons].cog} ${s.icons === 'nf' ? ' ' : ''}`} onPress={() => act.configure()} />
   type Value = [key: string, label: string, isOn: boolean, press: () => unknown, after?: JSX.Element]
   const rows: [string, Value[]][] = [
     ['Summary tab', [['summary-on', 'On', s.summary, () => act.set({ summary: true })], ['summary-off', 'Off', !s.summary, () => act.set({ summary: false })]]],
