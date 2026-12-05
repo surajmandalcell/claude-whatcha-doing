@@ -1,0 +1,266 @@
+// Your own API models (OpenRouter, Cloudflare Workers AI) for Summary and Gists, read from models.jsonc.
+// Pure: the engine's fetch, sleep and environment come in from register.tsx.
+import { short } from './observe'
+
+export type Provider = 'openrouter' | 'cloudflare'
+export const PROVIDERS: Record<Provider, string> = { openrouter: 'OpenRouter', cloudflare: 'Cloudflare' }
+/** One entry of the file; `error` says in a few words why it cannot be used. */
+export type CustomModel = {
+  name: string
+  provider: string
+  model: string
+  key?: string
+  accountId?: string
+  baseUrl?: string
+  maxTokens?: number
+  temperature?: number
+  timeoutSec?: number
+  error?: string
+}
+/** The file read: its models (valid or not), or the error that stopped the whole file. */
+export type CustomConfig = { models: CustomModel[]; error?: string }
+
+export const FILE = 'models.jsonc'
+/** Where the file lives: $XDG_CONFIG_HOME or ~/.config on Mac and Linux, %APPDATA% on Windows; undefined with no home. */
+export function configPath(os: 'mac' | 'linux' | 'win', env: { xdg?: string; home?: string; appData?: string }): string | undefined {
+  const root = os === 'win' ? env.appData?.replace(/\\/g, '/') : env.xdg || (env.home && `${env.home}/.config`)
+  return root ? `${root}/whatcha-doing/${FILE}` : undefined
+}
+
+export const TEMPLATE = `// whatcha-doing: your own API models for Summary and Gists (Threads).
+// Uncomment one block (remove the leading // on each line), paste your key, save.
+// The Models list in Settings updates by itself. Comments and trailing commas are fine.
+// Keep this file private: it holds your keys.
+{
+  "models": [
+    // ── OpenRouter ── keys: https://openrouter.ai/keys · models: https://openrouter.ai/models
+    // {
+    //   "provider": "openrouter",            // REQUIRED  "openrouter" or "cloudflare"
+    //   "model": "openai/gpt-4o-mini",       // REQUIRED  model id from openrouter.ai/models
+    //   "key": "sk-or-v1-PASTE-YOUR-KEY",    // REQUIRED  your API key, or leave it out and set "keyEnv"
+    //   // "keyEnv": "OPENROUTER_API_KEY",   // OPTIONAL  read the key from this environment variable instead
+    //   // "name": "GPT-4o mini",            // OPTIONAL  name in the Models list (default: the model id)
+    //   // "maxTokens": 300,                 // OPTIONAL  longest reply (default 120 for gists, 250 for Summary)
+    //   // "temperature": 0.3,               // OPTIONAL  0 to 2 (default: the provider's)
+    //   // "timeoutSec": 30,                 // OPTIONAL  give up after this many seconds (default 30)
+    //   // "baseUrl": "https://...",         // OPTIONAL  another OpenAI-style endpoint (default https://openrouter.ai/api/v1)
+    // },
+
+    // ── Cloudflare Workers AI ── token: dash.cloudflare.com > AI > Workers AI > Use REST API
+    // {
+    //   "provider": "cloudflare",                     // REQUIRED
+    //   "model": "@cf/meta/llama-3.1-8b-instruct",    // REQUIRED  model id from developers.cloudflare.com/workers-ai/models
+    //   "accountId": "PASTE-YOUR-ACCOUNT-ID",         // REQUIRED  your account id (not needed when baseUrl is set)
+    //   "key": "PASTE-YOUR-API-TOKEN",                // REQUIRED  your API token, or leave it out and set "keyEnv"
+    //   // "keyEnv": "CLOUDFLARE_API_TOKEN",          // OPTIONAL  read the token from this environment variable instead
+    //   // "name": "Llama 3.1 8B",                    // OPTIONAL  name in the Models list (default: the model id)
+    //   // "maxTokens": 300,                          // OPTIONAL  longest reply (default 120 for gists, 250 for Summary)
+    //   // "temperature": 0.3,                        // OPTIONAL  0 to 2 (default: the model's)
+    //   // "timeoutSec": 30,                          // OPTIONAL  give up after this many seconds (default 30)
+    //   // "baseUrl": "https://...",                  // OPTIONAL  default https://api.cloudflare.com/client/v4/accounts/<accountId>/ai/v1; an AI Gateway URL works too
+    // },
+  ],
+}
+`
+
+/** A JSONC parse failure: what went wrong and on which line (from 1). */
+export class JsoncError extends Error {
+  constructor(msg: string, readonly line: number) {
+    super(msg)
+  }
+}
+
+/** JSON with // and /* *\/ comments and trailing commas. Throws JsoncError with the line, which JSON.parse cannot give on every engine. */
+export function parseJsonc(src: string): unknown {
+  let i = 0
+  const fail = (msg: string): never => {
+    throw new JsoncError(msg, src.slice(0, i).split('\n').length)
+  }
+  const ws = () => {
+    for (;;) {
+      while (i < src.length && /\s/.test(src[i]!)) i++
+      if (src.startsWith('//', i)) {
+        const n = src.indexOf('\n', i)
+        i = n < 0 ? src.length : n
+      } else if (src.startsWith('/*', i)) {
+        const n = src.indexOf('*/', i + 2)
+        if (n < 0) fail('a /* comment is never closed')
+        i = n + 2
+      } else return
+    }
+  }
+  const token = (re: RegExp, what: string) => {
+    re.lastIndex = i
+    const m = re.exec(src)
+    if (!m) fail(what)
+    i += m![0].length
+    return m![0]
+  }
+  const str = () => JSON.parse(token(/"(?:[^"\\\n]|\\.)*"/y, 'a string is not closed on its line')) as string
+  const value = (): unknown => {
+    ws()
+    const c = src[i]
+    if (c === undefined) return fail('the file ends too soon')
+    if (c === '{' || c === '[') {
+      const isObj = c === '{'
+      const end = isObj ? '}' : ']'
+      const out: unknown[] = []
+      const obj: Record<string, unknown> = {}
+      i++
+      for (ws(); src[i] !== end; ws()) {
+        if (i >= src.length) fail(`missing ${end}`)
+        if (isObj) {
+          if (src[i] !== '"') fail('expected a "name" in quotes')
+          const k = str()
+          ws()
+          if (src[i] !== ':') fail(`expected : after "${short(k, 20)}"`)
+          i++
+          obj[k] = value()
+        } else out.push(value())
+        ws()
+        if (src[i] === ',') i++
+        else if (src[i] !== end) fail(`expected , or ${end}`)
+      }
+      i++
+      return isObj ? obj : out
+    }
+    if (c === '"') return str()
+    const word = token(/-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|true|false|null/y, `unexpected ${JSON.stringify(c)}`)
+    return word === 'true' ? true : word === 'false' ? false : word === 'null' ? null : Number(word)
+  }
+  const v = value()
+  ws()
+  if (i < src.length) fail('extra text after the end')
+  return v
+}
+
+/** Keys and ids still set to the template's text count as missing. */
+const isPlaceholder = (s: string) => /PASTE|YOUR[-_ ]/i.test(s)
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
+const num = (v: unknown, lo: number, hi: number) => v === undefined || (typeof v === 'number' && v >= lo && v <= hi)
+
+/**
+ * The file's text to its models. `env` reads a variable by name, for "keyEnv". An untouched template is no
+ * models and no error; a broken file is one error with its line.
+ */
+export async function readConfig(text: string, env: (name: string) => Promise<string | undefined>): Promise<CustomConfig> {
+  if (!text.trim()) return { models: [] }
+  let root: unknown
+  try {
+    root = parseJsonc(text)
+  } catch (e) {
+    return { models: [], error: e instanceof JsoncError ? `${FILE} line ${e.line}: ${e.message}` : `${FILE}: could not read it` }
+  }
+  const list = (root as { models?: unknown } | null)?.models
+  if (!Array.isArray(list)) return { models: [], error: `${FILE}: needs a "models": [ ... ] list` }
+  const seen = new Set<string>()
+  const out: CustomModel[] = []
+  for (const [n, raw] of list.entries()) {
+    const e = (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>
+    const s = (k: string) => (typeof e[k] === 'string' ? (e[k] as string).trim() || undefined : undefined)
+    const provider = s('provider') ?? ''
+    const model = s('model') ?? ''
+    const name = short(s('name') ?? model, 40) || `entry ${n + 1}`
+    const keyEnv = s('keyEnv')
+    let key = s('key')
+    if (key && isPlaceholder(key)) key = undefined
+    if (!key && keyEnv && ENV_NAME.test(keyEnv)) key = (await env(keyEnv).catch(() => undefined))?.trim() || undefined
+    const accountId = s('accountId') && !isPlaceholder(s('accountId')!) ? s('accountId') : undefined
+    const baseUrl = s('baseUrl')?.replace(/\/+$/, '')
+    const error =
+      raw === null || typeof raw !== 'object' || Array.isArray(raw) ? 'not a { } block'
+      : !(provider in PROVIDERS) ? 'bad provider'
+      : !model ? 'needs model'
+      : !key ? (keyEnv ? (ENV_NAME.test(keyEnv) ? `env ${keyEnv} unset` : 'bad keyEnv') : 'needs key')
+      : provider === 'cloudflare' && !accountId && !baseUrl ? 'needs accountId'
+      : baseUrl && !/^https?:\/\/[^\s/]+/.test(baseUrl) ? 'bad baseUrl'
+      : !num(e.maxTokens, 1, 100_000) ? 'bad maxTokens'
+      : !num(e.temperature, 0, 2) ? 'bad temperature'
+      : !num(e.timeoutSec, 1, 600) ? 'bad timeoutSec'
+      : seen.has(name) ? 'same name twice'
+      : undefined
+    seen.add(name)
+    out.push({
+      name, provider, model, key, accountId, baseUrl, error,
+      maxTokens: e.maxTokens as number | undefined, temperature: e.temperature as number | undefined, timeoutSec: e.timeoutSec as number | undefined,
+    })
+  }
+  return { models: out }
+}
+
+/** A usable model by name; with no name or a gone one, `orFirst` gives the first usable one. */
+export const customOf = (c: CustomConfig, name?: string, orFirst = false) =>
+  c.models.find(m => !m.error && m.name === name) ?? (orFirst ? c.models.find(m => !m.error) : undefined)
+
+export const endpoint = (m: CustomModel) => {
+  const base = m.baseUrl ?? (m.provider === 'cloudflare' ? `https://api.cloudflare.com/client/v4/accounts/${m.accountId}/ai/v1` : 'https://openrouter.ai/api/v1')
+  return /\/chat\/completions$/.test(base) ? base : `${base}/chat/completions`
+}
+
+export type Fetch = (url: string, init: { method: string; headers: Record<string, string>; body: string }) => Promise<{ status: number; ok: boolean; headers: Record<string, string>; text: string }>
+export type CallIo = { fetch: Fetch; sleep(ms: number): Promise<void> }
+export type CallResult = { text: string } | { error: string }
+
+/** The provider's own words from an error body: OpenAI-style error.message, Cloudflare's errors[0].message, else the text. */
+function said(text: string): string {
+  try {
+    const j = JSON.parse(text) as { error?: { message?: unknown } | string; errors?: { message?: unknown }[]; message?: unknown }
+    const m = typeof j.error === 'string' ? j.error : j.error?.message ?? j.errors?.[0]?.message ?? j.message
+    if (typeof m === 'string') return short(m, 80)
+  } catch {}
+  return short(text, 80)
+}
+
+/** A failed reply in plain words, with the provider's message cut short. */
+export function errorOf(m: CustomModel, status: number, text: string, retryAfter?: string): string {
+  const p = PROVIDERS[m.provider as Provider] ?? m.provider
+  const why = said(text)
+  const tail = why ? `: ${why}` : ''
+  if (status === 401 || status === 403) return `${p} refused the key (${status})${tail}`
+  if (status === 402) return `${p}: no credits left (402)${tail}`
+  if (status === 404) return `model not found (404): ${short(m.model, 40)}${tail}`
+  if (status === 429) return `rate limited, try again${retryAfter && /^\d+$/.test(retryAfter) ? ` in ${retryAfter} s` : ' later'} (429)${tail}`
+  return `${p} error (${status})${tail}`
+}
+
+/** The reply's text: content as a string or as parts, any <think> block removed. */
+export function replyOf(text: string): CallResult {
+  let j: { choices?: { message?: { content?: unknown; reasoning?: unknown; reasoning_content?: unknown } }[]; error?: unknown }
+  try {
+    j = JSON.parse(text)
+  } catch {
+    return { error: 'the reply was not JSON' }
+  }
+  // OpenRouter can answer 200 with an error inside.
+  if (j?.error) return { error: said(text) || 'the provider sent an error' }
+  const msg = j?.choices?.[0]?.message
+  if (!msg) return { error: 'the reply had no answer in it' }
+  const c = msg.content
+  const raw = typeof c === 'string' ? c : Array.isArray(c) ? c.map(x => (typeof x === 'string' ? x : (x as { text?: unknown })?.text ?? '')).join('') : ''
+  const out = raw.replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trim()
+  if (out) return { text: out }
+  return { error: msg.reasoning || msg.reasoning_content || /<think>/.test(raw) ? 'the model only thought and gave no answer; raise maxTokens' : 'the reply was empty' }
+}
+
+/** One chat call, never longer than timeoutSec; the key never shows in an error. */
+export async function callCustom(m: CustomModel, system: string, text: string, maxTokens: number, io: CallIo): Promise<CallResult> {
+  if (m.error) return { error: `${FILE}: ${m.name}: ${m.error}` }
+  const body = {
+    model: m.model,
+    messages: [{ role: 'system', content: system }, { role: 'user', content: text }],
+    max_tokens: m.maxTokens ?? maxTokens,
+    ...(m.temperature !== undefined ? { temperature: m.temperature } : {}),
+    ...(m.provider === 'openrouter' ? { reasoning: { exclude: true } } : {}),
+  }
+  const headers: Record<string, string> = { 'content-type': 'application/json', authorization: `Bearer ${m.key}`, ...(m.provider === 'openrouter' ? { 'x-title': 'whatcha-doing' } : {}) }
+  const secs = m.timeoutSec ?? 30
+  // $.http.fetch has no timeout: race it, and let the late reply go.
+  const late = io.sleep(secs * 1000).then(() => 'late' as const)
+  const r = await Promise.race([io.fetch(endpoint(m), { method: 'POST', headers, body: JSON.stringify(body) }), late]).catch(() => 'down' as const)
+  const hide = (s: string) => (m.key ? s.split(m.key).join('***') : s)
+  if (r === 'late') return { error: `timed out after ${secs} s` }
+  if (r === 'down') return { error: 'no network' }
+  if (!r.ok) return { error: hide(errorOf(m, r.status, r.text, r.headers['retry-after'])) }
+  const out = replyOf(r.text)
+  return 'error' in out ? { error: hide(out.error) } : out
+}

@@ -9,6 +9,7 @@ import {
   summaryPrompt, SUMMARY_OUT, NAME_SYSTEM, threadName, sumSystem, gistWords, BRIEF_SYSTEM, isPending, promptSum, setSum, key as promptKey,
 } from './observe'
 import { onDevice } from './ondevice'
+import { callCustom, configPath, customOf, FILE, PROVIDERS, readConfig, TEMPLATE, type CustomConfig, type CustomModel } from './custom'
 
 // Change a tag when that value's fields change: it declines what an older version stored.
 const observed = atom({ plugin: 'whatcha-doing', key: 'observed' } as const, emptyObserved, { shape: 'observed-2' })
@@ -49,7 +50,7 @@ async function showSummary(io: SummaryIo, force = false) {
   const key = hash(input)
   if (was.isLoading || (!force && was.key === key)) return
   if (o.threads.length === 0) return void (await io.set({ key, error: 'Nothing to sum up yet.' }))
-  const by = s.summaryUses === 'local' ? 'the local model' : 'Haiku'
+  const by = s.summaryUses === 'local' ? 'the local model' : s.summaryUses === 'custom' ? s.summaryCustom ?? 'your model' : 'Haiku'
   await io.set({ key, summary: was.summary, isLoading: true, startedAt: await io.now(), by })
   const stop = io.tick()
   const r = await io.complete({ model: 'haiku', system: SUMMARY_SYSTEM, prompt: summaryPrompt(input), maxTokens: SUMMARY_OUT, timeoutMs: 30000 }).finally(stop)
@@ -365,7 +366,12 @@ export const register: Register = (on, options) => {
     // M keeps its full height on every tab, however few rows there are: switching tabs or a new row moves nothing.
     // L and Settings keep L's full height too, empty rows at the bottom; only Show all grows past it.
     const lRows = b.all ? undefined : cap
-    const main = isSettings ? settingsView(els, set, cols, settingsActs($, set), lRows) : b.mode === 'compact' ? <Box flexDirection="column" height={mRows}>{brief(els, d, act, cols, off, mRows)}</Box> : body(els, d, act, cap, cols, b.all ? 0 : off, lRows)
+    // Settings open: redraw every 2 s, so a saved models.jsonc shows in the Models list with no click.
+    if (isSettings && !watchingCustom) {
+      watchingCustom = true
+      $.clock.after(2000, () => { watchingCustom = false; void $.ui.invalidate('ui.render') })
+    }
+    const main = isSettings ? settingsView(els, set, cols, settingsActs($, set), await customModels($), lRows) :b.mode === 'compact' ? <Box flexDirection="column" height={mRows}>{brief(els, d, act, cols, off, mRows)}</Box> : body(els, d, act, cap, cols, b.all ? 0 : off, lRows)
     return stack(<Box flexDirection="column" width={width}>{row}{rule}{main}</Box>)
   }).catch(($, e, next) => next(e))
 
@@ -494,6 +500,12 @@ async function saveView($: EngineInterface): Promise<void> {
 async function ask($: EngineInterface, system: string, text: string): Promise<string | null | undefined> {
   const s = await read($, settingsAtom)
   const g = gistModel(s)
+  if (g.startsWith('custom:')) {
+    // A gone or broken entry is "no answer this time": the retries pick it up once the file is fixed.
+    const m = customOf(await customModels($), g.slice('custom:'.length))
+    const r = m && (await callCustom(m, system, untag(text).slice(0, 4000), 120, callIo($)))
+    return r && 'text' in r ? r.text : undefined
+  }
   if (g !== 'apple') {
     const m = modelOf(g)
     return m && have.has(m.id) ? localAsk($, m, s, system, untag(text).slice(0, 4000), 120) : null
@@ -559,12 +571,71 @@ function localAsk($: EngineInterface, m: LocalModel, s: Settings, system: string
 /** The Summary's model call: Haiku, or the local model ("Local (experimental)"), whose reply goes through the same parser. */
 async function summaryComplete($: EngineInterface, r: ModelCompleteRequest): Promise<ModelCompleteResult> {
   const s = await read($, settingsAtom)
-  if (s.summaryUses !== 'local') return $.model.complete(r)
-  const m = [modelOf(gistModel(s)), ...MODELS].find(x => x && have.has(x.id))
+  if (s.summaryUses === 'haiku') return $.model.complete(r)
   const str = (x: string | readonly { text: string }[] = '') => (typeof x === 'string' ? x : x.map(b => b.text).join('\n'))
+  const answered = (text: string) => ({ isAnswered: true, text, usage: { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } }) as ModelCompleteResult
+  const missed = (reason: string) => ({ isAnswered: false, reason }) as unknown as ModelCompleteResult
+  if (s.summaryUses === 'custom') {
+    // Never Haiku in its place: a gone or broken model says so, so nobody pays for calls they turned off.
+    const cfg = await customModels($)
+    const m = cfg.models.find(x => x.name === s.summaryCustom)
+    if (!s.summaryCustom) return missed('no custom model set, press ⚙ in Settings')
+    if (cfg.error) return missed(cfg.error)
+    if (!m) return missed(`${FILE} has no model named ${s.summaryCustom} now`)
+    const c = await callCustom(m, str(r.system), str(r.prompt), r.maxTokens ?? SUMMARY_OUT, callIo($))
+    return 'text' in c ? answered(c.text) : missed(c.error)
+  }
+  const m = [modelOf(gistModel(s)), ...MODELS].find(x => x && have.has(x.id))
   const text = m ? await localAsk($, m, s, str(r.system), str(r.prompt), r.maxTokens ?? SUMMARY_OUT) : undefined
-  if (text !== undefined) return { isAnswered: true, text, usage: { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 } } as ModelCompleteResult
-  return { isAnswered: false, reason: m ? 'the local model gave no answer' : 'no local model yet, press Get in Settings' } as unknown as ModelCompleteResult
+  if (text !== undefined) return answered(text)
+  return missed(m ? 'the local model gave no answer' : 'no local model yet, press Get in Settings')
+}
+
+// ---- custom API models (hooks/custom.ts) ----
+
+const callIo = ($: EngineInterface) => ({ fetch: (url: string, init: Parameters<EngineInterface['http']['fetch']>[1]) => $.http.fetch(url, init), sleep: (ms: number) => $.clock.sleep(ms) })
+
+/** models.jsonc's path on this machine; undefined with no home folder. */
+async function customFile($: EngineInterface): Promise<string | undefined> {
+  const [xdg, home, appData] = await Promise.all([$.env.get('XDG_CONFIG_HOME'), $.env.get('HOME'), $.env.get('APPDATA')])
+  return configPath(plat.os, { xdg, home, appData })
+}
+
+/** A "keyEnv" variable: any name the person writes, so not $.env.get (it takes only names spelled in the source). */
+const envOf = ($: EngineInterface, name: string) =>
+  plat.os === 'win'
+    ? $.process.run(['cmd', '/d', '/c', `echo %${name}%`], { timeoutMs: 5000 }).then(r => (r.stdout.trim() === `%${name}%` ? undefined : r.stdout.trim()))
+    : $.process.run(['printenv', name], { timeoutMs: 5000 }).then(r => (r.exitCode === 0 ? r.stdout.replace(/\r?\n$/, '') : undefined))
+
+// shortcut: one Settings redraw timer per process, like spinner; per session if bands multiply.
+let watchingCustom = false
+// shortcut: one cache per process, like roomNow; per session if bands multiply. Read again when the file's time or size changes.
+let customCache: { stamp: string; cfg: CustomConfig } | undefined
+/** The file's models, read again whenever it changes, so an edit applies with no restart. No file: none. */
+async function customModels($: EngineInterface): Promise<CustomConfig> {
+  const path = await customFile($)
+  const st = path ? await $.fs.stat(path).catch(() => undefined) : undefined
+  if (!path || !st || st.kind !== 'file') return { models: [] }
+  const stamp = `${path}:${st.mtimeMs}:${st.size}`
+  if (customCache?.stamp === stamp) return customCache.cfg
+  const text = await $.fs.read(path).catch(() => undefined)
+  const cfg = text === undefined ? { models: [], error: `${FILE}: could not read it` } : await readConfig(text, n => envOf($, n))
+  customCache = { stamp, cfg }
+  return cfg
+}
+
+/** ⚙ beside Custom: writes the commented template once (never over the person's file), then opens it in their editor. */
+async function openCustom($: EngineInterface, why?: string): Promise<void> {
+  const path = await customFile($)
+  if (!path) return void (await $.ui.toast('No home folder found, so there is nowhere to keep models.jsonc.'))
+  if (!(await $.fs.exists(path).catch(() => false))) {
+    await $.fs.write(path, TEMPLATE)
+    // It will hold API keys: only the owner may read it.
+    if (plat.os !== 'win') await $.process.run(['chmod', '600', path]).catch(() => undefined)
+  }
+  const argv = plat.os === 'mac' ? ['open', '-t', path] : plat.os === 'linux' ? ['xdg-open', path] : ['cmd', '/c', 'start', 'notepad', path.replace(/\//g, '\\')]
+  const r = await $.process.run(argv, { timeoutMs: 10_000 }).catch(() => undefined)
+  await $.ui.toast(r?.exitCode === 0 ? `${why ? `${why} ` : ''}Edit ${FILE} and save; the Models list updates.` : `Open ${path} in your editor`)
 }
 
 function summaryIo($: EngineInterface): SummaryIo {
@@ -578,7 +649,13 @@ function summaryIo($: EngineInterface): SummaryIo {
   }
 }
 
-type SettingsActs = { set(p: Partial<Settings>): unknown; get(m: LocalModel): unknown; del(m: LocalModel): unknown; use(m: LocalModel): unknown }
+type SettingsActs = {
+  set(p: Partial<Settings>): unknown; get(m: LocalModel): unknown; del(m: LocalModel): unknown; use(m: LocalModel): unknown
+  /** Custom: picks a usable models.jsonc entry (the named one, else the last picked, else the first); none: opens the file. */
+  custom(kind: 'gists' | 'summary', name?: string): unknown
+  /** ⚙: opens models.jsonc, writing the template first when it is not there. */
+  configure(): unknown
+}
 function settingsActs($: EngineInterface, s: Settings): SettingsActs {
   const set = async (p: Partial<Settings>) => {
     const next = await update($, settingsAtom, x => ({ ...x, ...p }))
@@ -593,6 +670,14 @@ function settingsActs($: EngineInterface, s: Settings): SettingsActs {
   return {
     set,
     use,
+    configure: () => openCustom($),
+    custom: async (kind, name) => {
+      const cfg = await customModels($)
+      const last = kind === 'gists' ? (s.gists.startsWith('custom:') ? s.gists.slice('custom:'.length) : undefined) : s.summaryCustom
+      const m = customOf(cfg, name ?? last, !name)
+      if (!m) return openCustom($, cfg.error ? `${cfg.error}.` : 'No custom model is ready yet.')
+      await set(kind === 'gists' ? { gists: `custom:${m.name}` } : { summaryUses: 'custom', summaryCustom: m.name })
+    },
     get: async m => {
       if (getting.has(m.id)) return
       getting.set(m.id, 0)
@@ -619,14 +704,17 @@ function settingsActs($: EngineInterface, s: Settings): SettingsActs {
   }
 }
 
-/** Settings grid: a 2-column indent, a 22-wide label column (a model's dot and name fill it), then the values; size and memory 10 wide. */
+/** Settings grid: a 2-column indent, a 22-wide label column (a model's dot and name fill it), then the values; size 10 and memory 12 wide (fits "openrouter"). */
 export const SET_IN = 2
 export const SET_LABEL = 22
 export const SET_SIZE = 10
-export const SET_MEM = 10
-/** Each setting's values sit in fixed columns: the first 22 wide (fits "Local (experimental)"), the rest 11 (fits "On demand"). */
+export const SET_MEM = 12
+/**
+ * Each setting's values sit in fixed columns: the first 22 wide (fits "Local (experimental)"), the rest 10 (fits "On demand").
+ * 10, not more: the Mac's Gists row with "Custom ⚙" last is then 75 wide, the band's room in an 80-column terminal.
+ */
 export const SET_VAL1 = 22
-export const SET_VAL = 11
+export const SET_VAL = 10
 const size = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`)
 
 /**
@@ -634,23 +722,27 @@ const size = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.r
  * color), a faint rule, then the Models table, whose columns start where the labels and values start.
  * tall: L's rows, a minimum, not a cut, so a short terminal never hides a setting.
  */
-function settingsView(els: Els, s: Settings, cols: number, act: SettingsActs, tall?: number): JSX.Element {
+function settingsView(els: Els, s: Settings, cols: number, act: SettingsActs, cfg: CustomConfig, tall?: number): JSX.Element {
   const { Box, Text, Button } = els
-  const cell = (w: number, child: JSX.Element) => <Box width={w} flexShrink={0}>{child}</Box>
+  const cell = (w: number | undefined, child: JSX.Element) => <Box width={w} flexShrink={0}>{child}</Box>
   const gist = gistModel(s)
   const qwen = modelOf(gist)?.family === 'qwen' ? modelOf(gist)! : MODELS.find(m => m.family === 'qwen' && have.has(m.id)) ?? MODELS[0]!
   const gemma = MODELS.find(m => m.family === 'gemma')!
-  type Value = [key: string, label: string, isOn: boolean, press: () => unknown]
+  // The cog after Custom: like the header's, a Nerd Font glyph gets one space back (it draws 2 wide).
+  const cog = (key: string) => <Button key={key} plain label={` ${ICONS[s.icons].cog}${s.icons === 'nf' ? ' ' : ''}`} onPress={() => act.configure()} />
+  type Value = [key: string, label: string, isOn: boolean, press: () => unknown, after?: JSX.Element]
   const rows: [string, Value[]][] = [
     ['Summary tab', [['summary-on', 'On', s.summary, () => act.set({ summary: true })], ['summary-off', 'Off', !s.summary, () => act.set({ summary: false })]]],
     ['Summary uses', [
       ['uses-local', 'Local (experimental)', s.summaryUses === 'local', () => act.set({ summaryUses: 'local' })],
       ['uses-haiku', 'Haiku', s.summaryUses === 'haiku', () => act.set({ summaryUses: 'haiku' })],
+      ['uses-custom', 'Custom', s.summaryUses === 'custom', () => act.custom('summary'), cog('uses-custom-cog')],
     ]],
     ['Gists use', [
       ...(plat.os === 'mac' ? [['gists-apple', 'Apple Intelligence', gist === 'apple', () => act.set({ gists: 'apple' })] as Value] : []),
       ['gists-qwen', 'Qwen', gist === qwen.id, () => act.use(qwen)],
       ['gists-gemma', 'Gemma', gist === gemma.id, () => act.use(gemma)],
+      ['gists-custom', 'Custom', gist.startsWith('custom:'), () => act.custom('gists'), cog('gists-custom-cog')],
     ]],
     ['Keep model loaded', ([[0, 'On demand'], [5, '5 min'], [30, '30 min'], [-1, 'Always']] as const).map(([k, label]): Value => [`keep-${k < 0 ? 'always' : k}`, label, s.keep === k, () => act.set({ keep: k })])],
     ['Icons', [['icons-nf', 'Nerd Font', s.icons === 'nf', () => act.set({ icons: 'nf' })], ['icons-plain', 'Plain', s.icons === 'plain', () => act.set({ icons: 'plain' })]]],
@@ -659,8 +751,12 @@ function settingsView(els: Els, s: Settings, cols: number, act: SettingsActs, ta
     <Box flexDirection="row">
       {cell(SET_IN + SET_LABEL, <Text dimColor>{IN(SET_IN)}{label}</Text>)}
       <Box flexDirection="row" flexShrink={1} minWidth={0}>
-        {values.map(([key, v, isOn, press], i) => cell(i ? SET_VAL : SET_VAL1,
-          <Button key={key} plain label={v} onPress={press}>{isOn ? <Text bold color="suggestion">{v}</Text> : <Text dimColor>{v}</Text>}</Button>
+        {/* The last value takes only its own width, so "Custom ⚙" needs no room past the glyph. */}
+        {values.map(([key, v, isOn, press, after], i) => cell(i === values.length - 1 ? undefined : i ? SET_VAL : SET_VAL1,
+          <Box flexDirection="row">
+            <Button key={key} plain label={v} onPress={press}>{isOn ? <Text bold color="suggestion">{v}</Text> : <Text dimColor>{v}</Text>}</Button>
+            {after}
+          </Box>,
         ))}
       </Box>
     </Box>
@@ -688,6 +784,32 @@ function settingsView(els: Els, s: Settings, cols: number, act: SettingsActs, ta
     )
     return table(name, size(m.bytes), hot.loaded() === m.id ? 'loaded' : '-', action)
   }
+  // A models.jsonc entry: green dot and Gists / Summary picks when usable, a red ✗ and the reason when not.
+  const pick = (isOn: boolean, key: string, label: string, press: () => unknown) =>
+    <Button key={key} plain label={label} onPress={press}>{isOn ? <Text bold color="suggestion">{label}</Text> : <Text dimColor>{label}</Text>}</Button>
+  const custom = (m: CustomModel, i: number) => {
+    const isGists = gist === `custom:${m.name}`
+    // 19: the name cell less the indent, dot and one space before the size column.
+    const label = m.name.length > 19 ? `${m.name.slice(0, 18)}…` : m.name
+    const name = m.error
+      ? <Text>{IN(SET_IN)}<Text color="error">✗ </Text>{label}</Text>
+      : (
+        <Box flexDirection="row">
+          <Text>{IN(SET_IN)}</Text>{dot(true)}
+          <Button key={`custom-${i}-use`} plain label={label} onPress={() => act.custom('gists', m.name)}>{isGists ? <Text bold color="suggestion">{label}</Text> : <Text>{label}</Text>}</Button>
+        </Box>
+      )
+    const action = m.error
+      ? <Text color="error" wrap="truncate-end">{m.error}</Text>
+      : (
+        <Box flexDirection="row">
+          {pick(isGists, `custom-${i}-gists`, 'Gists', () => act.custom('gists', m.name))}
+          <Text>  </Text>
+          {pick(s.summaryUses === 'custom' && s.summaryCustom === m.name, `custom-${i}-summary`, 'Summary', () => act.custom('summary', m.name))}
+        </Box>
+      )
+    return table(name, 'api', m.provider in PROVIDERS ? m.provider : '-', action)
+  }
   return (
     <Box flexDirection="column" minHeight={tall}>
       {rows.map(setting)}
@@ -695,6 +817,8 @@ function settingsView(els: Els, s: Settings, cols: number, act: SettingsActs, ta
       {table(<Text bold>{IN(SET_IN)}Models</Text>, 'size', 'memory', <Text dimColor>action</Text>)}
       {plat.os === 'mac' && table(<Text>{IN(SET_IN)}{dot(true)}Apple Intelligence</Text>, 'built in', '-', <Text dimColor>Mac only</Text>)}
       {MODELS.map(model)}
+      {cfg.models.map(custom)}
+      {cfg.error && <Text color="error" wrap="truncate-end">{IN(SET_IN)}{cfg.error}</Text>}
     </Box>
   )
 }
@@ -1196,7 +1320,7 @@ function summaryView(els: Els, c: SummaryCache, cap: number, act: Acts, cols: nu
   const head = (
     <Text wrap="truncate-end">
       <Text bold>~{s.percent}% done</Text> <Text color="suggestion">{meter(s.percent, 10)}</Text>
-      <Text dimColor>  estimate: {c.by === 'the local model' ? 'the local model' : 'Haiku'}'s guess from the task list, not measured</Text>
+      <Text dimColor>  estimate: {c.by ?? 'Haiku'}'s guess from the task list, not measured</Text>
     </Text>
   )
   // The bar takes a row of the board's room while it shows.

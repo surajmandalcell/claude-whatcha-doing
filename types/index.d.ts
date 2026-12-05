@@ -62,10 +62,11 @@ export type Tab = 'threads' | 'summary' | 'artifacts'
 /** The band: S one row (collapsed), M 6 body rows (compact), L opened up (expanded), or a single icon (min). all: "show all" grows the band to every row the engine gives. scroll: how many rows ▲ moved the timeline back from the newest (0: the newest in view). raw: prompt and thread rows show the prompts as typed, not their on-device gist. */
 export type Band = { mode: 'collapsed' | 'compact' | 'expanded' | 'min'; all?: boolean; scroll?: number; raw?: boolean; settings?: boolean; back?: 'collapsed' | 'compact' | 'expanded' | 'min' }
 /**
- * The cog's Settings, kept in `$.store` under `settings`. gists: 'apple', a local model id, or '' (Apple on a Mac,
- * else none until a Get). keep: minutes the local server stays up after its last call; 0 on demand, -1 always.
+ * The cog's Settings, kept in `$.store` under `settings`. gists: 'apple', a local model id, 'custom:<name>' (a
+ * models.jsonc entry), or '' (Apple on a Mac, else none until a Get). summaryCustom: the models.jsonc entry Summary
+ * uses when summaryUses is 'custom'. keep: minutes the local server stays up after its last call; 0 on demand, -1 always.
  */
-export type Settings = { summary: boolean; summaryUses: 'haiku' | 'local'; gists: string; keep: number; icons: 'nf' | 'plain' }
+export type Settings = { summary: boolean; summaryUses: 'haiku' | 'local' | 'custom'; summaryCustom?: string; gists: string; keep: number; icons: 'nf' | 'plain' }
 export type WhatchaSettings = Settings
 /** One Artifact this project published: first seen and last published, in ms since the epoch. */
 export type ArtifactRow = { url: string; title: string; created: number; modified: number }

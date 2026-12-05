@@ -52,17 +52,41 @@ All looks are settled. Nothing is open.
   name and prompt row, in S, M and L. With Icons: Plain the labels are `AI` and `Me`.
 - **Cog** (U+F013, Plain `⚙`): right after it. It swaps the band body to Settings; the cog again or a tab goes
   back. From S it opens L with Settings.
-- **Settings**: one list, label column 22 wide after 2 spaces, values in fixed columns (the first 22 wide, the rest 11), so each row's 1st, 2nd and 3rd values line up. The picked value
+- **Settings**: one list, label column 22 wide after 2 spaces, values in fixed columns (the first 22 wide, the rest 10; the last takes its own width), so each row's 1st, 2nd and 3rd values line up. With 10 the Mac's Gists row
+  is 75 wide, the band's room in an 80-column terminal. The picked value
   is bold in the accent color, the others dim; every value is a button. Kept in `$.store` under `settings`.
   - Summary tab: On / Off. Off hides the tab and never calls a model for it.
-  - Summary uses: Local (experimental) / Haiku (default Haiku). Local uses the same prompt and parser; a bad
-    JSON reply is a miss.
-  - Gists use: Apple Intelligence (Mac only) / Qwen / Gemma. Default Apple on a Mac, else none until a Get.
-  - Keep model loaded: On demand / 5 min / 30 min / Always (default 5 min after the last call).
+  - Summary uses: Local (experimental) / Haiku / Custom ⚙ (default Haiku). Local and Custom use the same prompt
+    and parser; a bad JSON reply is a miss.
+  - Gists use: Apple Intelligence (Mac only) / Qwen / Gemma / Custom ⚙. Default Apple on a Mac, else none until a Get.
+  - Custom picks a usable models.jsonc entry: the one picked last if it is still there, else the first. With
+    none, it opens the file (like ⚙) and says why. ⚙ (the cog glyph, one space back for Nerd Font) opens
+    models.jsonc, writing the template first when the file is not there.
+  - Keep model loaded: On demand / 5 min / 30 min / Always (default 5 min after the last call). Local models only.
   - Icons: Nerd Font / Plain.
   - Then a faint ─ rule and the Models table on the same grid: `● name` fills the label column (green dot when
-    downloaded), then size, memory (`loaded` or `-`) and action, each 10 wide. Actions: `↓ Get` (blue),
+    downloaded), then size and memory (10 and 12 wide: `loaded` or `-`), then the action. Actions: `↓ Get` (blue),
     `✗ Delete` (red), `Mac only` for Apple, `↓ 45%` while it downloads. A click on a name picks it for gists.
+    After the local models, one row per models.jsonc entry: name cut to 19, size `api`, memory the provider;
+    a usable one shows `Gists  Summary` (the picked one bold in the accent color), a broken one a red `✗` and
+    its reason in red. A file that does not parse is one red row: `models.jsonc line N: <what>`.
+- **Custom models** (hooks/custom.ts): your own API models, kept in `models.jsonc` (`$XDG_CONFIG_HOME` or
+  `~/.config` + `/whatcha-doing/` on Mac and Linux, `%APPDATA%\whatcha-doing\` on Windows; written 0600).
+  JSONC: `//` and `/* */` comments and trailing commas are fine. The template has every block commented out
+  (so untouched it is zero models, no error); each line says REQUIRED or OPTIONAL. Fields: `provider`
+  (`openrouter` or `cloudflare`), `model`, `key` or `keyEnv` (an environment variable), `accountId`
+  (Cloudflare, unless `baseUrl`), and optional `name` (default the model id), `maxTokens` (default 120 for
+  gists, 250 for Summary), `temperature` (0-2), `timeoutSec` (default 30), `baseUrl`. Both call the
+  OpenAI-style `POST <base>/chat/completions` with a Bearer key; OpenRouter gets `reasoning: {exclude: true}`.
+  A key still holding the template's `PASTE`/`YOUR-` text counts as missing. Entry errors: `needs key`,
+  `needs model`, `needs accountId`, `env X unset`, `bad provider`, `bad baseUrl`, `bad maxTokens`,
+  `bad temperature`, `bad timeoutSec`, `same name twice`. The file is read again when its time or size
+  changes, and Settings redraws every 2 s while open, so a save shows with no restart. A key never shows in
+  a toast or an error. Gists: a gone, broken or failed model is "no answer this time" (the retries pick it up
+  once fixed). Summary never falls back to Haiku: it shows the reason, such as `OpenRouter refused the key
+  (401)`, `OpenRouter: no credits left (402)`, `model not found (404): <model>`, `rate limited, try again in
+  60 s (429)`, `timed out after 30 s`, `no network`, or the file's own error. The Summary bar and estimate
+  line name the model (`updating with GPT-4o mini`, `GPT-4o mini's guess`).
 - **Local models** (hooks/local.ts): llama.cpp `llama-server`, release pinned in `LLAMA_TAG`, and GGUF files,
   one table `MODELS`: Qwen3 0.6B Q4_K_M (first, recommended), Qwen3 0.6B Q8_0, Gemma 3 270M Q8_0. Get downloads
   with curl into the cache folder (`~/Library/Caches/whatcha-doing`, `$XDG_CACHE_HOME` or `~/.cache` +
@@ -189,7 +213,7 @@ All looks are settled. Nothing is open.
   change, else the thread's last time, else the newer thread and later todo; "+N more" cuts the oldest.
   While Haiku runs, a thin bar (`━━━╸────  updating with Haiku  3 s`) sits under the head and fills over
   ~8 s without reaching the end; the last board stays below it. With no estimate yet the bar shows alone.
-  Haiku (or the local model, when Settings say so) runs only while this tab is shown, or on ↻ (refresh),
+  Haiku (or the local or custom model, when Settings say so) runs only while this tab is shown, or on ↻ (refresh),
   cached until the state changes; the bar and head name the model that ran. The demo shows
   a real Haiku reply, frozen.
 - **Summary budget**: at most 600 input and 250 output tokens per call. The input is a compact digest

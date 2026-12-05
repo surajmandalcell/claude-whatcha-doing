@@ -1,0 +1,85 @@
+import { expect, test } from 'claude-code/testing'
+
+import { callCustom, configPath, customOf, endpoint, parseJsonc, readConfig, TEMPLATE, type CustomModel } from '../hooks/custom'
+
+const noEnv = async () => undefined
+// The template with one block uncommented, the way a person does it: drop the leading // of each line.
+const uncomment = (from: string) => {
+  const ls = TEMPLATE.split('\n')
+  let i = ls.findIndex(l => l.includes(from)) + 1
+  for (; !ls[i]!.includes('// },'); i++) ls[i] = ls[i]!.replace('// ', '')
+  ls[i] = ls[i]!.replace('// ', '')
+  return ls.join('\n')
+}
+
+test('jsonc: comments, trailing commas and // inside a URL string', () => {
+  expect(parseJsonc('{ /* a */ "u": "https://x.ai/v1", // b\n "n": [1, 2,], }')).toEqual({ u: 'https://x.ai/v1', n: [1, 2] })
+  expect(() => parseJsonc('{\n  "a": 1\n  "b": 2\n}')).toThrow('expected , or }')
+  try { parseJsonc('{\n  "a": 1\n  "b": 2\n}') } catch (e) { expect((e as { line: number }).line).toBe(3) }
+})
+
+test('config: untouched template is no models and no error; a broken file names its line', async () => {
+  expect(await readConfig(TEMPLATE, noEnv)).toEqual({ models: [] })
+  expect(await readConfig('', noEnv)).toEqual({ models: [] })
+  expect((await readConfig('{\n "models": [\n  { "provider": "openrouter" \n  "model": "x" }\n ]\n}', noEnv)).error).toBe('models.jsonc line 4: expected , or }')
+  expect((await readConfig('{}', noEnv)).error).toBe('models.jsonc: needs a "models": [ ... ] list')
+  expect((await readConfig('{ "models": {} }', noEnv)).error).toBe('models.jsonc: needs a "models": [ ... ] list')
+})
+
+test('config: an uncommented block with the template key still needs a key; the cloudflare one also needs its account', async () => {
+  expect((await readConfig(uncomment('OpenRouter'), noEnv)).models.map(m => [m.name, m.error])).toEqual([['openai/gpt-4o-mini', 'needs key']])
+  const cf = uncomment('Cloudflare').replace('PASTE-YOUR-API-TOKEN', 'tok')
+  expect((await readConfig(cf, noEnv)).models[0]!.error).toBe('needs accountId')
+})
+
+test('config: each entry checked on its own, with a short reason', async () => {
+  const entries = [
+    { provider: 'openrouter', model: 'a', key: 'k' },
+    { provider: 'cloudflare', model: 'b', key: 'k', baseUrl: 'https://gateway.ai.cloudflare.com/v1/acc/gw/workers-ai/v1/' },
+    { provider: 'cloudflare', model: 'c', keyEnv: 'CF_TOKEN', accountId: 'acc' },
+    { provider: 'openrouter', model: 'd', keyEnv: 'UNSET_ONE' },
+    { provider: 'openai', model: 'e', key: 'k' },
+    { provider: 'openrouter', key: 'k' },
+    { provider: 'openrouter', model: 'a', key: 'k' },
+    { provider: 'openrouter', model: 'f', key: 'k', temperature: 3 },
+    'oops',
+  ]
+  const env = async (n: string) => (n === 'CF_TOKEN' ? 'secret' : undefined)
+  const c = await readConfig(JSON.stringify({ models: entries }), env)
+  expect(c.models.map(m => m.error ?? 'ok')).toEqual(['ok', 'ok', 'ok', 'env UNSET_ONE unset', 'bad provider', 'needs model', 'same name twice', 'bad temperature', 'not a { } block'])
+  expect(c.models[2]!.key).toBe('secret')
+  expect(endpoint(c.models[1]!)).toBe('https://gateway.ai.cloudflare.com/v1/acc/gw/workers-ai/v1/chat/completions')
+  expect(endpoint(c.models[2]!)).toBe('https://api.cloudflare.com/client/v4/accounts/acc/ai/v1/chat/completions')
+  expect(endpoint(c.models[0]!)).toBe('https://openrouter.ai/api/v1/chat/completions')
+  // A picked name that is gone: nothing, unless the caller asked for the first usable one.
+  expect(customOf(c, 'gone')).toBeUndefined()
+  expect(customOf(c, 'gone', true)?.name).toBe('a')
+  expect(configPath('linux', { home: '/home/me' })).toBe('/home/me/.config/whatcha-doing/models.jsonc')
+  expect(configPath('win', { appData: 'C:\\Users\\me\\AppData\\Roaming' })).toBe('C:/Users/me/AppData/Roaming/whatcha-doing/models.jsonc')
+  expect(configPath('mac', {})).toBeUndefined()
+})
+
+const M: CustomModel = { name: 'mini', provider: 'openrouter', model: 'openai/gpt-4o-mini', key: 'sk-or-v1-abc' }
+const reply = (status: number, text: string, headers: Record<string, string> = {}) => ({
+  fetch: async () => ({ status, ok: status < 300, headers, text }),
+  sleep: () => new Promise<void>(() => {}),
+})
+const call = (io: Parameters<typeof callCustom>[4]) => callCustom(M, 'sys', 'hi', 120, io)
+
+test('calls: the reply text, or a plain reason for every way it fails, never the key', async () => {
+  const ok = (content: unknown, extra = {}) => JSON.stringify({ choices: [{ message: { content, ...extra } }] })
+  expect(await call(reply(200, ok('<think>hmm</think> Fixing login.')))).toEqual({ text: 'Fixing login.' })
+  expect(await call(reply(200, ok([{ text: 'a' }, { text: 'b' }])))).toEqual({ text: 'ab' })
+  expect(await call(reply(200, ok('  ')))).toEqual({ error: 'the reply was empty' })
+  expect(await call(reply(200, ok(null, { reasoning: 'thinking…' })))).toEqual({ error: 'the model only thought and gave no answer; raise maxTokens' })
+  expect(await call(reply(200, JSON.stringify({ choices: [] })))).toEqual({ error: 'the reply had no answer in it' })
+  expect(await call(reply(200, '<html>'))).toEqual({ error: 'the reply was not JSON' })
+  expect(await call(reply(401, JSON.stringify({ error: { message: 'No auth for sk-or-v1-abc' } })))).toEqual({ error: 'OpenRouter refused the key (401): No auth for ***' })
+  expect(await call(reply(402, '{"error":{"message":"Insufficient credits"}}'))).toEqual({ error: 'OpenRouter: no credits left (402): Insufficient credits' })
+  expect(await call(reply(404, ''))).toEqual({ error: 'model not found (404): openai/gpt-4o-mini' })
+  expect(await call(reply(429, '', { 'retry-after': '60' }))).toEqual({ error: 'rate limited, try again in 60 s (429)' })
+  expect(await callCustom({ ...M, provider: 'cloudflare' }, 's', 'h', 1, reply(500, '{"errors":[{"message":"Internal"}]}'))).toEqual({ error: 'Cloudflare error (500): Internal' })
+  expect(await call({ fetch: () => Promise.reject(new Error('ENOTFOUND')), sleep: () => new Promise<void>(() => {}) })).toEqual({ error: 'no network' })
+  expect(await call({ fetch: () => new Promise(() => {}), sleep: async () => {} })).toEqual({ error: 'timed out after 30 s' })
+  expect(await callCustom({ ...M, error: 'needs key' }, 's', 'h', 1, reply(200, ''))).toEqual({ error: 'models.jsonc: mini: needs key' })
+})
