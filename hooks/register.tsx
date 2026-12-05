@@ -742,21 +742,21 @@ function settingsView(els: Els, s: Settings, cols: number, act: SettingsActs, cf
   const gist = gistModel(s)
   const qwen = modelOf(gist)?.family === 'qwen' ? modelOf(gist)! : MODELS.find(m => m.family === 'qwen' && have.has(m.id)) ?? MODELS[0]!
   const gemma = MODELS.find(m => m.family === 'gemma')!
-  // The cog after Custom: 2 spaces from it and 1 after; a Nerd Font glyph draws 2 wide, so it gets one space more.
-  const cog = (key: string) => <Button key={key} plain label={`  ${ICONS[s.icons].cog} ${s.icons === 'nf' ? ' ' : ''}`} onPress={() => act.configure()} />
+  // The cog after "Custom " (its own space on the right): 1 space each side like the header's; a Nerd Font glyph draws 2 wide, so it gets one more.
+  const cog = (key: string) => <Button key={key} plain label={` ${ICONS[s.icons].cog} ${s.icons === 'nf' ? ' ' : ''}`} onPress={() => act.configure()} />
   type Value = [key: string, label: string, isOn: boolean, press: () => unknown, after?: JSX.Element]
   const rows: [string, Value[]][] = [
     ['Summary tab', [['summary-on', 'On', s.summary, () => act.set({ summary: true })], ['summary-off', 'Off', !s.summary, () => act.set({ summary: false })]]],
     ['Summary uses', [
       ['uses-local', 'Local (experimental)', s.summaryUses === 'local', () => act.set({ summaryUses: 'local' })],
       ['uses-haiku', 'Haiku', s.summaryUses === 'haiku', () => act.set({ summaryUses: 'haiku' })],
-      ['uses-custom', 'Custom', s.summaryUses === 'custom', () => act.custom('summary'), cog('uses-custom-cog')],
+      ['uses-custom', 'Custom ', s.summaryUses === 'custom', () => act.custom('summary'), cog('uses-custom-cog')],
     ]],
     ['Gists use', [
       ...(plat.os === 'mac' ? [['gists-apple', 'Apple Intelligence', gist === 'apple', () => act.set({ gists: 'apple' })] as Value] : []),
       ['gists-qwen', 'Qwen', gist === qwen.id, () => act.use(qwen)],
       ['gists-gemma', 'Gemma', gist === gemma.id, () => act.use(gemma)],
-      ['gists-custom', 'Custom', gist.startsWith('custom:'), () => act.custom('gists'), cog('gists-custom-cog')],
+      ['gists-custom', 'Custom ', gist.startsWith('custom:'), () => act.custom('gists'), cog('gists-custom-cog')],
     ]],
     ['Keep model loaded', ([[0, 'On demand'], [5, '5 min'], [30, '30 min'], [-1, 'Always']] as const).map(([k, label]): Value => [`keep-${k < 0 ? 'always' : k}`, label, s.keep === k, () => act.set({ keep: k })])],
     ['Icons', [['icons-nf', 'Nerd Font', s.icons === 'nf', () => act.set({ icons: 'nf' })], ['icons-plain', 'Plain', s.icons === 'plain', () => act.set({ icons: 'plain' })]]],
