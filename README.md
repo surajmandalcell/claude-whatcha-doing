@@ -38,8 +38,9 @@ You keep many Claude Code tabs open, and they often do similar jobs. After a whi
 
 **Settings** (the cog)
 - Turn the Summary tab off, and no model runs at all.
-- Run Summary on Haiku, or on the local model so it costs 0 Claude tokens.
-- Gists are the short thread names and one-line forms of older prompts. Apple Intelligence writes them on a Mac; Qwen3 0.6B or Gemma 3 270M (run by llama.cpp) work on Linux, Windows and Mac.
+- Run Summary on Haiku, on the local model so it costs 0 Claude tokens, or on your own API model (Custom).
+- Gists are the short thread names and one-line forms of older prompts. Apple Intelligence writes them on a Mac; Qwen3 0.6B or Gemma 3 270M (run by llama.cpp) work on Linux, Windows and Mac. Custom uses your own API model.
+- Custom models: click `⚙` beside Custom. It opens `~/.config/whatcha-doing/models.jsonc` (`%APPDATA%\whatcha-doing\models.jsonc` on Windows) with ready blocks for OpenRouter and Cloudflare Workers AI. Uncomment one, paste your key (or set `keyEnv`), save. The model shows in the Models list; a broken one shows why in red.
 - `↓ Get` downloads a local model and `✗ Delete` removes it. Nothing downloads until you click. Click a model's name to use it for gists.
 - Keep model loaded: how long the local model stays in memory after its last call.
 - Icons: Plain shows `AI`, `Me` and `⚙` when your terminal font has no Nerd Font glyphs.
