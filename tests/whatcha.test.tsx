@@ -416,6 +416,23 @@ test('Haiku budget: the prompt stays at 600 tokens or fewer, even for a long ses
   expect(parseSummary('{"p":50,"t":[["Tax fix","b","stuck"]],"b":["None","CI is red"]}').blockers).toEqual(['CI is red'])
 })
 
+test('Summary: small API models slip, and their replies still read (real Llama 3.2 3B and Nemotron replies)', () => {
+  // No "b", the #ref where the line goes.
+  const llama = parseSummary('{"p":0,"t":[["Fix checkout tax rounding","d","#1"],["Why is CI red?","a","#2","The test failed."],"[No tasks]"]}')
+  expect(llama.tasks).toEqual([
+    { name: 'Fix checkout tax rounding', status: 'completed', eli5: '', ref: '#1' },
+    { name: 'Why is CI red?', status: 'active', eli5: 'The test failed.', ref: '#2' },
+  ])
+  expect(llama.blockers).toEqual([])
+  // A status word, and a letter nobody asked for: "todo" and "t" are work left, "?" is dropped.
+  const nemo = parseSummary('{"p":30,"t":[["Money format","todo","Format tax","#4.2"],["Table test","t","Add test","#4.3"],["Odd","?","x","#5"]],"b":[]}')
+  expect(nemo.tasks.map(t => t.status)).toEqual(['remaining', 'remaining'])
+  expect(nemo.remaining).toEqual(['Money format', 'Table test'])
+  // Nothing readable at all is still the wrong shape.
+  expect(() => parseSummary('{"p":0,"t":[["","d","","#1"]]}')).toThrow('wrong shape')
+  expect(() => parseSummary('{"t":[]}')).toThrow('wrong shape')
+})
+
 test('Artifacts: kept per project, newest change first, created and modified from the publishes', async ($, on) => {
   const old = { url: 'https://claude.ai/code/artifact/c', title: 'security audit', created: T0 - 48 * HOUR, modified: T0 - 48 * HOUR }
   const m = engine(on, () => 'ok', e => ({ url: `https://claude.ai/code/artifact/${e.file_path === '/p/b.html' ? 'b' : 'a'}`, title: e.title }), { 'artifacts:/p': [old] })

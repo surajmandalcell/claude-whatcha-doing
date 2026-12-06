@@ -91,7 +91,7 @@ All looks are settled. Nothing is open.
   reason reads the file again: fixed, a toast says it is ready; still broken, the full reason shows in a
   toast and the file opens. The file is read again when its time or size
   changes, and Settings redraws every 2 s while open, so a save shows with no restart. A key never shows in
-  a toast or an error. Gists: a gone, broken or failed model is "no answer this time" (the retries pick it up
+  a toast or an error. Gists: a renamed entry falls back to the first ready one; a broken or failed model is "no answer this time" (the retries pick it up
   once fixed). Summary never falls back to Haiku: it shows the reason, such as `Cloudflare said no (403): <its words>`, `OpenRouter refused the key
   (401)`, `OpenRouter: no credits left (402)`, `model not found (404): <model>`, `rate limited, try again in
   60 s (429)`, `timed out after 30 s`, `no network`, or the file's own error. The Summary bar and estimate
@@ -228,7 +228,9 @@ All looks are settled. Nothing is open.
 - **Summary budget**: at most 600 input and 250 output tokens per call. The input is a compact digest
   (one line per thread with counts, at most 10 todos, only the last test and the current thread's open error, oldest lines dropped
   past 1800 chars). The reply is short-key JSON, at most 8 tasks as `[name, d|a|b|r, ≤8 words]`; work
-  left is the left tasks, not asked again. The frozen demo reply is 501 characters, about 125 tokens.
+  left is the left tasks, not asked again. Small API models slip, and the parser reads it: no `b`, a status word
+  (`todo`, `stuck`), the `#ref` in the line's place; a task with no name or an unknown status is dropped. The
+  frozen demo reply is 501 characters, about 125 tokens.
 - **Errors**: a failed step marks its thread ✗ only while it is the last relevant result. A later step that
   works, a commit, a passing test or the turn ending with a reply clears the thread's earlier errors. Exit 1
   of a command ending in `grep`, `rg`, `test`, `[`, `diff` or `cmp` with no error text is "no match", not an
