@@ -84,6 +84,22 @@ const reply = (status: number, text: string, headers: Record<string, string> = {
 })
 const call = (io: Parameters<typeof callCustom>[4]) => callCustom(M, 'sys', 'hi', 120, io)
 
+test('calls: a model that must think gets asked again with thoughts hidden', async () => {
+  const sent: unknown[] = []
+  const io = {
+    fetch: async (_: string, init: { body: string }) => {
+      const b = JSON.parse(init.body) as { reasoning: unknown }
+      sent.push(b.reasoning)
+      return 'exclude' in (b.reasoning as object)
+        ? { status: 200, ok: true, headers: {}, text: JSON.stringify({ choices: [{ message: { content: 'Fixing login.' } }] }) }
+        : { status: 400, ok: false, headers: {}, text: '{"error":{"message":"Reasoning is mandatory for this endpoint and cannot be disabled."}}' }
+    },
+    sleep: () => new Promise<void>(() => {}),
+  }
+  expect(await call(io)).toEqual({ text: 'Fixing login.' })
+  expect(sent).toEqual([{ enabled: false }, { exclude: true }])
+})
+
 test('calls: the reply text, or a plain reason for every way it fails, never the key', async () => {
   const ok = (content: unknown, extra = {}) => JSON.stringify({ choices: [{ message: { content, ...extra } }] })
   expect(await call(reply(200, ok('<think>hmm</think> Fixing login.')))).toEqual({ text: 'Fixing login.' })

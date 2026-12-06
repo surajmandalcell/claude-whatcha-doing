@@ -279,7 +279,10 @@ export async function callCustom(m: CustomModel, system: string, text: string, m
   const secs = m.timeoutSec ?? 30
   // $.http.fetch has no timeout: race it, and let the late reply go.
   const late = io.sleep(secs * 1000).then(() => 'late' as const)
-  const r = await Promise.race([io.fetch(endpoint(m), { method: 'POST', headers, body: JSON.stringify(body) }), late]).catch(() => 'down' as const)
+  const send = (b: object) => Promise.race([io.fetch(endpoint(m), { method: 'POST', headers, body: JSON.stringify(b) }), late]).catch(() => 'down' as const)
+  let r = await send(body)
+  // Some OpenRouter models must think and answer 400 to "off": ask again with the thoughts only hidden.
+  if (typeof r === 'object' && r.status === 400 && /reasoning is mandatory/i.test(r.text)) r = await send({ ...body, reasoning: { exclude: true } })
   const hide = (s: string) => (m.key ? s.split(m.key).join('***') : s)
   if (r === 'late') return { error: `timed out after ${secs} s` }
   if (r === 'down') return { error: 'no network' }

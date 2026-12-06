@@ -83,7 +83,7 @@ All looks are settled. Nothing is open.
   (`openrouter` or `cloudflare`), `model`, `key` or `keyEnv` (an environment variable), `accountId`
   (Cloudflare, unless `baseUrl`), and optional `name` (default the model id), `maxTokens` (default 120 for
   gists, 250 for Summary), `temperature` (0-2), `timeoutSec` (default 30), `baseUrl`. Both call the
-  OpenAI-style `POST <base>/chat/completions` with a Bearer key; OpenRouter gets `reasoning: {enabled: false}` (a thinking model otherwise spends a short reply's tokens on thoughts).
+  OpenAI-style `POST <base>/chat/completions` with a Bearer key; OpenRouter gets `reasoning: {enabled: false}` (a thinking model otherwise spends a short reply's tokens on thoughts); a model that answers 400 "reasoning is mandatory" is asked once more with `{exclude: true}`.
   A key still holding the template's `PASTE`/`YOUR-` text counts as missing. Entry errors: `needs key`,
   `needs model`, `needs accountId`, `env X unset`, `provider: use openrouter` (an unknown provider, with the
   right one when the model id or an `sk-or-` key gives it away; else `provider: openrouter or cloudflare`),
