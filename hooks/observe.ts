@@ -474,20 +474,36 @@ export const summaryPrompt = (input: string) =>
   'plain line of at most 8 words, the #id it comes from]. b: why stuck, at most 12 words.\n' +
   '{"p":0,"t":[["","d","","#1.1"]],"b":[""]}'
 
-const STATUS: Record<string, Summary['tasks'][number]['status']> = { d: 'completed', a: 'active', b: 'blocked', r: 'remaining' }
-/** Parses the short JSON (tasks as [name, status, line]) and checks it; throws a plain message when it does not fit. */
+// Small API models write the status as a word ("todo", "stuck") as often as the asked letter.
+const STATUS: Record<string, Summary['tasks'][number]['status']> = {
+  d: 'completed', done: 'completed', a: 'active', active: 'active', doing: 'active',
+  b: 'blocked', blocked: 'blocked', s: 'blocked', stuck: 'blocked',
+  r: 'remaining', remaining: 'remaining', l: 'remaining', left: 'remaining', t: 'remaining', todo: 'remaining',
+}
+const isRef = (x: unknown): x is string => typeof x === 'string' && /^#\d/.test(x)
+/**
+ * Parses the short JSON (tasks as [name, status, line, #ref]); throws a plain message when it does not fit.
+ * Small API models slip: no "b", a status word, the #ref in the line's place. Those are read; a task with an
+ * unknown status or no name is dropped.
+ */
 export function parseSummary(text: string): Summary {
-  const v = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)) as { p: number; t: string[][]; b: string[] }
-  const ok =
-    typeof v.p === 'number' && Array.isArray(v.t) && Array.isArray(v.b) &&
-    v.t.every(t => Array.isArray(t) && typeof t[0] === 'string' && (t[1] ?? '') in STATUS)
-  if (!ok) throw new Error('The summary came back in the wrong shape.')
-  const tasks = v.t.map(([n, s, e, r]) => ({ name: n!, status: STATUS[s!]!, eli5: e ?? '', ...(typeof r === 'string' && /^#\d/.test(r) ? { ref: r } : {}) }))
+  const v = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)) as { p: unknown; t: unknown; b: unknown }
+  if (typeof v.p !== 'number' || !Array.isArray(v.t)) throw new Error('The summary came back in the wrong shape.')
+  const tasks = (v.t as unknown[]).flatMap(t => {
+    if (!Array.isArray(t) || typeof t[0] !== 'string' || !t[0].trim()) return []
+    const status = STATUS[String(t[1] ?? '').trim().toLowerCase()]
+    if (!status) return []
+    // [name, status, "#2"] or [name, status, "#2", line]: the ref came first.
+    const [e, r] = isRef(t[2]) && !isRef(t[3]) ? [t[3], t[2]] : [t[2], t[3]]
+    return [{ name: t[0], status, eli5: typeof e === 'string' ? e : '', ...(isRef(r) ? { ref: r } : {}) }]
+  })
+  if (!tasks.length && (v.t as unknown[]).length) throw new Error('The summary came back in the wrong shape.')
+  const b = Array.isArray(v.b) ? (v.b as unknown[]) : []
   return {
     percent: Math.max(0, Math.min(100, Math.round(v.p))),
     tasks,
     // Haiku fills "why" even with nothing stuck ("", "None"); a reason means nothing without a stuck task.
-    blockers: tasks.some(t => t.status === 'blocked') ? v.b.filter(b => typeof b === 'string' && b.trim() && !/^(none|n\/a|nothing)\.?$/i.test(b.trim())) : [],
+    blockers: tasks.some(t => t.status === 'blocked') ? b.filter((x): x is string => typeof x === 'string' && !!x.trim() && !/^(none|n\/a|nothing)\.?$/i.test(x.trim())) : [],
     // Work left is the left tasks by name: asking for it again would repeat text.
     remaining: tasks.filter(t => t.status === 'remaining').map(t => t.name),
   }

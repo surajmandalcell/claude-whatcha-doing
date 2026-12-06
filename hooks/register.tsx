@@ -501,8 +501,8 @@ async function ask($: EngineInterface, system: string, text: string): Promise<st
   const s = await read($, settingsAtom)
   const g = gistModel(s)
   if (g.startsWith('custom:')) {
-    // A gone or broken entry is "no answer this time": the retries pick it up once the file is fixed.
-    const m = customOf(await customModels($), g.slice('custom:'.length))
+    // A renamed entry falls back to the first ready one; a broken file is "no answer this time" until it is fixed.
+    const m = customOf(await customModels($), g.slice('custom:'.length), true)
     const r = m && (await callCustom(m, system, untag(text).slice(0, 4000), 120, callIo($)))
     return r && 'text' in r ? r.text : undefined
   }
