@@ -1348,7 +1348,7 @@ test('custom models: models.jsonc entries join the Models table; Custom picks on
   const drawn = flat(await ui.drawn())
   expect(drawn).toContain("estimate: GPT-4o mini's guess")
   const toSummary = sent.find(x => x.url === 'https://openrouter.ai/api/v1/chat/completions')!
-  expect([toSummary.auth, JSON.parse(toSummary.body).model, JSON.parse(toSummary.body).reasoning]).toEqual(['Bearer sk-or-v1-abc', 'openai/gpt-4o-mini', { exclude: true }])
+  expect([toSummary.auth, JSON.parse(toSummary.body).model, JSON.parse(toSummary.body).reasoning]).toEqual(['Bearer sk-or-v1-abc', 'openai/gpt-4o-mini', { enabled: false }])
   await ui.unmount()
 })
 

@@ -49,13 +49,13 @@ export const TEMPLATE = `// whatcha-doing: your own API models for Summary and G
     // Cloudflare Workers AI
     // REQUIRED: provider, model, accountId, key. OPTIONAL: name, and the lines at the bottom.
     // Account id and API token: dash.cloudflare.com > AI > Workers AI > Use REST API
-    // Model ids: https://developers.cloudflare.com/workers-ai/models
+    // Model ids: https://developers.cloudflare.com/workers-ai/models (the free plan runs @cf/ models only, not all)
     // {
     //   "provider": "cloudflare",
-    //   "model": "@cf/meta/llama-3.1-8b-instruct",
+    //   "model": "@cf/meta/llama-3.2-3b-instruct",
     //   "accountId": "PASTE-YOUR-ACCOUNT-ID",
     //   "key": "PASTE-YOUR-API-TOKEN",
-    //   "name": "Llama 3.1 8B",
+    //   "name": "Llama 3.2 3B",
     // },
   ],
 }
@@ -222,7 +222,7 @@ function said(text: string): string {
   try {
     const j = JSON.parse(text) as { error?: { message?: unknown } | string; errors?: { message?: unknown }[]; message?: unknown }
     const m = typeof j.error === 'string' ? j.error : j.error?.message ?? j.errors?.[0]?.message ?? j.message
-    if (typeof m === 'string') return short(m, 80)
+    if (typeof m === 'string') return short(m.replace(/^AiError: /, ''), 80)
   } catch {}
   return short(text, 80)
 }
@@ -232,7 +232,11 @@ export function errorOf(m: CustomModel, status: number, text: string, retryAfter
   const p = PROVIDERS[m.provider as Provider] ?? m.provider
   const why = said(text)
   const tail = why ? `: ${why}` : ''
-  if (status === 401 || status === 403) return `${p} refused the key (${status})${tail}`
+  if (status === 401) return `${p} refused the key (401)${tail}`
+  // 403 is often a good key asking for a model its plan does not run (Cloudflare's free plan), so say what the provider said.
+  if (status === 403) return `${p} said no (403)${tail}`
+  // A Cloudflare id without @cf/ or @hf/ is a paid partner model billed in credits.
+  if (status === 402 && m.provider === 'cloudflare' && !m.model.startsWith('@')) return `${p}: paid model, no credits (402): free models start with @cf/`
   if (status === 402) return `${p}: no credits left (402)${tail}`
   if (status === 404) return `model not found (404): ${short(m.model, 40)}${tail}`
   if (status === 429) return `rate limited, try again${retryAfter && /^\d+$/.test(retryAfter) ? ` in ${retryAfter} s` : ' later'} (429)${tail}`
@@ -241,7 +245,7 @@ export function errorOf(m: CustomModel, status: number, text: string, retryAfter
 
 /** The reply's text: content as a string or as parts, any <think> block removed. */
 export function replyOf(text: string): CallResult {
-  let j: { choices?: { message?: { content?: unknown; reasoning?: unknown; reasoning_content?: unknown } }[]; error?: unknown }
+  let j: { choices?: { message?: { content?: unknown; reasoning?: unknown; reasoning_content?: unknown }; finish_reason?: unknown }[]; error?: unknown }
   try {
     j = JSON.parse(text)
   } catch {
@@ -255,7 +259,9 @@ export function replyOf(text: string): CallResult {
   const raw = typeof c === 'string' ? c : Array.isArray(c) ? c.map(x => (typeof x === 'string' ? x : (x as { text?: unknown })?.text ?? '')).join('') : ''
   const out = raw.replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trim()
   if (out) return { text: out }
-  return { error: msg.reasoning || msg.reasoning_content || /<think>/.test(raw) ? 'the model only thought and gave no answer; raise maxTokens' : 'the reply was empty' }
+  // Hidden thoughts still use tokens: an empty reply cut at the length limit is a model that thought too long.
+  const thought = msg.reasoning || msg.reasoning_content || /<think>/.test(raw) || j.choices![0]!.finish_reason === 'length'
+  return { error: thought ? 'the model used all its tokens thinking; raise maxTokens or pick another model' : 'the reply was empty' }
 }
 
 /** One chat call, never longer than timeoutSec; the key never shows in an error. */
@@ -266,7 +272,8 @@ export async function callCustom(m: CustomModel, system: string, text: string, m
     messages: [{ role: 'system', content: system }, { role: 'user', content: text }],
     max_tokens: m.maxTokens ?? maxTokens,
     ...(m.temperature !== undefined ? { temperature: m.temperature } : {}),
-    ...(m.provider === 'openrouter' ? { reasoning: { exclude: true } } : {}),
+    // A thinking model spends a short reply's tokens on thoughts and answers nothing: turn thinking off where the model allows it.
+    ...(m.provider === 'openrouter' ? { reasoning: { enabled: false } } : {}),
   }
   const headers: Record<string, string> = { 'content-type': 'application/json', authorization: `Bearer ${m.key}`, ...(m.provider === 'openrouter' ? { 'x-title': 'whatcha-doing' } : {}) }
   const secs = m.timeoutSec ?? 30

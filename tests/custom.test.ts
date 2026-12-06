@@ -89,7 +89,13 @@ test('calls: the reply text, or a plain reason for every way it fails, never the
   expect(await call(reply(200, ok('<think>hmm</think> Fixing login.')))).toEqual({ text: 'Fixing login.' })
   expect(await call(reply(200, ok([{ text: 'a' }, { text: 'b' }])))).toEqual({ text: 'ab' })
   expect(await call(reply(200, ok('  ')))).toEqual({ error: 'the reply was empty' })
-  expect(await call(reply(200, ok(null, { reasoning: 'thinking…' })))).toEqual({ error: 'the model only thought and gave no answer; raise maxTokens' })
+  const thinking = { error: 'the model used all its tokens thinking; raise maxTokens or pick another model' }
+  expect(await call(reply(200, ok(null, { reasoning: 'thinking…' })))).toEqual(thinking)
+  // OpenRouter's nemotron :free, thoughts hidden: content null, cut at the limit.
+  expect(await call(reply(200, JSON.stringify({ choices: [{ message: { content: null }, finish_reason: 'length' }] })))).toEqual(thinking)
+  const cf = { ...M, provider: 'cloudflare', model: '@cf/deepseek-ai/deepseek-v4.1-flash-1017' }
+  expect(await callCustom(cf, 's', 'h', 1, reply(403, '{"errors":[{"message":"AiError: Model is not available on the Workers Free plan"}]}'))).toEqual({ error: 'Cloudflare said no (403): Model is not available on the Workers Free plan' })
+  expect(await callCustom({ ...cf, model: 'deepseek-ai/deepseek-v4.1-flash-1017' }, 's', 'h', 1, reply(402, '{"errors":[{"message":"Insufficient unified billing credits."}]}'))).toEqual({ error: 'Cloudflare: paid model, no credits (402): free models start with @cf/' })
   expect(await call(reply(200, JSON.stringify({ choices: [] })))).toEqual({ error: 'the reply had no answer in it' })
   expect(await call(reply(200, '<html>'))).toEqual({ error: 'the reply was not JSON' })
   expect(await call(reply(401, JSON.stringify({ error: { message: 'No auth for sk-or-v1-abc' } })))).toEqual({ error: 'OpenRouter refused the key (401): No auth for ***' })

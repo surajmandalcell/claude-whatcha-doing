@@ -83,7 +83,7 @@ All looks are settled. Nothing is open.
   (`openrouter` or `cloudflare`), `model`, `key` or `keyEnv` (an environment variable), `accountId`
   (Cloudflare, unless `baseUrl`), and optional `name` (default the model id), `maxTokens` (default 120 for
   gists, 250 for Summary), `temperature` (0-2), `timeoutSec` (default 30), `baseUrl`. Both call the
-  OpenAI-style `POST <base>/chat/completions` with a Bearer key; OpenRouter gets `reasoning: {exclude: true}`.
+  OpenAI-style `POST <base>/chat/completions` with a Bearer key; OpenRouter gets `reasoning: {enabled: false}` (a thinking model otherwise spends a short reply's tokens on thoughts).
   A key still holding the template's `PASTE`/`YOUR-` text counts as missing. Entry errors: `needs key`,
   `needs model`, `needs accountId`, `env X unset`, `provider: use openrouter` (an unknown provider, with the
   right one when the model id or an `sk-or-` key gives it away; else `provider: openrouter or cloudflare`),
@@ -92,7 +92,7 @@ All looks are settled. Nothing is open.
   toast and the file opens. The file is read again when its time or size
   changes, and Settings redraws every 2 s while open, so a save shows with no restart. A key never shows in
   a toast or an error. Gists: a gone, broken or failed model is "no answer this time" (the retries pick it up
-  once fixed). Summary never falls back to Haiku: it shows the reason, such as `OpenRouter refused the key
+  once fixed). Summary never falls back to Haiku: it shows the reason, such as `Cloudflare said no (403): <its words>`, `OpenRouter refused the key
   (401)`, `OpenRouter: no credits left (402)`, `model not found (404): <model>`, `rate limited, try again in
   60 s (429)`, `timed out after 30 s`, `no network`, or the file's own error. The Summary bar and estimate
   line name the model (`updating with GPT-4o mini`, `GPT-4o mini's guess`).
