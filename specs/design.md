@@ -212,9 +212,9 @@ All looks are settled. Nothing is open.
 - **Summary tab**: Haiku's estimate, marked as an estimate (`~38% done ▰▰▰▰▱▱▱▱▱▱ estimate: Haiku's
   guess…`), then a kanban board of Ongoing, Stuck and Done, left to right, each task with one plain line, blockers in red,
   and one full-width "Work left" row. Ongoing holds the running tasks (`●`) and the ones left (`○`).
-  Columns by band width, each at least 30 wide with 3-column gaps, sharing the width evenly:
-  3 across from 96, 2 from 63 (Ongoing, Stuck on top; Done below), else 1 in the same order
-  (150 cols: 3, 100: 2, 60: 1). In a column a task name and
+  Columns in a row split its width 40 / 30 / 30 (Ongoing gets the most), each at least 30 wide with
+  3-column gaps: 3 across from 106, 2 from 73 (Ongoing and Stuck 4 : 3 on top; Done below, across the
+  row), else 1 in the same order (150 cols: 3, 100: 2, 60: 1). In a column a task name and
   its plain line each wrap to 2 lines, then cut with "…"; with one column they share one row. A cut
   column ends in "+N more" (whole tasks). All 3 headers always show; an empty column has one dim line:
   `nothing ongoing`, `✓ nothing stuck` (✓ green), `nothing finished yet`. In one column the
