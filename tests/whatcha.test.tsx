@@ -337,11 +337,11 @@ test('Summary board: 3 columns at 150, 2 at 100 (Done below), 1 at 60; long line
     return { widths: kids.slice(1, -1).map(r => r.children.map(c => c.props.width)), shown }
   }
   const wide = await board(150)
-  expect(wide.widths).toEqual([[46, 46, 46]])
+  expect(wide.widths).toEqual([[55, 41, 41]]) // Ongoing 40%, Stuck and Done 30% each
   // "Waiting on the one-cent receipt fix." is wider than its column: it wraps to a second line, never "fix…".
   expect(wide.shown.join('\n')).toMatch(/Waiting on the one-cent/)
   expect(wide.shown.join('\n')).not.toMatch(/…/)
-  expect((await board(100)).widths).toEqual([[46, 46], [46]])
+  expect((await board(100)).widths).toEqual([[52, 39], [95]]) // Ongoing 4 : Stuck 3; Done alone takes the row
   expect((await board(60)).widths).toEqual([[55], [55], [55]])
   // M: 7 rows, the same 3 columns, as many items as fit.
   await $.command.run(whatcha('compact'))

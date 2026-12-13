@@ -1322,6 +1322,8 @@ const BOARD_GAP = 3
 const ORDER: [Summary['tasks'][number]['status'], string, string?][] = [
   ['remaining', 'Ongoing'], ['blocked', 'Stuck', 'error'], ['completed', 'Done', 'success'],
 ]
+/** Each column's share of its board row: Ongoing 40%, Stuck and Done 30% each. */
+const SHARE: Record<string, number> = { remaining: 4, blocked: 3, completed: 3 }
 /** A task's column: Ongoing holds the running tasks (●) and the ones left (○). */
 const inColumn = (st: string) => (t: Summary['tasks'][number]) => t.status === st || (st === 'remaining' && t.status === 'active')
 /** The dim line under an empty Summary column (Stuck draws its own, with a green ✓). */
@@ -1359,13 +1361,18 @@ function summaryView(els: Els, c: SummaryCache, cap: number, act: Acts, cols: nu
   // The bar takes a row of the board's room while it shows.
   const bar = c.isLoading ? updatingBar(els, c, cols, now) : undefined
   if (bar) cap -= 1
-  // Board: 3 columns across when each gets BOARD_MIN, else 2 (Done below), else 1; columns in a row share the width.
-  const across = cols >= 3 * BOARD_MIN + 2 * BOARD_GAP ? 3 : cols >= 2 * BOARD_MIN + BOARD_GAP ? 2 : 1
-  const w = Math.floor((cols - BOARD_GAP * (across - 1)) / across)
+  // Columns in a row split its width by SHARE. Board: 3 across when the narrowest gets BOARD_MIN, else 2 (Done
+  // below), else 1.
+  const widthsOf = (sts: string[]) => {
+    const free = cols - BOARD_GAP * (sts.length - 1), sum = sts.reduce((a, st) => a + SHARE[st]!, 0)
+    return sts.map(st => Math.floor((free * SHARE[st]!) / sum))
+  }
+  const fitsAcross = (n: number) => Math.min(...widthsOf(ORDER.slice(0, n).map(g => g[0]))) >= BOARD_MIN
+  const across = fitsAcross(3) ? 3 : fitsAcross(2) ? 2 : 1
   // In a column a name and its plain line each wrap to 2 lines, then cut, so "fix committ…" reads whole; one
   // column has the full width, so a task and its plain line share one row.
-  const two = (x: string) => twoLines(x, w - 2).filter((l): l is string => !!l)
-  const linesOf = ([st, label, tone]: (typeof ORDER)[number], isTight = false) => {
+  const linesOf = ([st, label, tone]: (typeof ORDER)[number], isTight: boolean, w: number) => {
+    const two = (x: string) => twoLines(x, w - 2).filter((l): l is string => !!l)
     const tasks = s.tasks.filter(inColumn(st))
     const markOf = (t: Summary['tasks'][number]) => <Text color={GLYPH[t.status]?.[1]}>{GLYPH[t.status]?.[0]}</Text>
     // Items, each its lines: the label, then a task (name and plain line), then each blocker.
@@ -1389,8 +1396,12 @@ function summaryView(els: Els, c: SummaryCache, cap: number, act: Acts, cols: nu
   const shown = ORDER.filter(g => !empty.includes(g))
   const shared = [<Text wrap="truncate-end">{empty.map(([, label, tone], i) => <Text>{i ? <Text dimColor>  ·  </Text> : ''}<Text bold color={tone}>{label}:</Text><Text dimColor> nothing</Text></Text>)}</Text>]
   const board = (isTight: boolean) => [
-    ...Array.from({ length: Math.ceil(shown.length / across) }, (_, i) => shown.slice(i * across, (i + 1) * across).map(g => [g[0] as string, linesOf(g, isTight)] as const)),
-    ...(empty.length ? [[['empty', [shared] as JSX.Element[][]] as const]] : []),
+    ...Array.from({ length: Math.ceil(shown.length / across) }, (_, i) => {
+      const row = shown.slice(i * across, (i + 1) * across)
+      const ws = widthsOf(row.map(g => g[0]))
+      return row.map((g, j) => [g[0] as string, linesOf(g, isTight, ws[j]!), ws[j]!] as const)
+    }),
+    ...(empty.length ? [[['empty', [shared] as JSX.Element[][], cols] as const]] : []),
   ]
   const needsOf = (b: ReturnType<typeof board>) => b.map(g => Math.max(...g.map(([, l]) => l.flat().length)))
   // Every row gets all it needs when the board fits under the head and the work-left row. Else (M) each task
@@ -1401,7 +1412,7 @@ function summaryView(els: Els, c: SummaryCache, cap: number, act: Acts, cols: nu
   const even = Math.max(2, Math.floor((cap - 2) / groups.length))
   const rows = groups.map((group, i) => (
     <Box flexDirection="row" gap={BOARD_GAP}>
-      {group.map(([st, lines]) => <Box flexDirection="column" width={w}>{fitItems(els, lines, fits ? needs[i]! : even, act, `board-${st}`)}</Box>)}
+      {group.map(([st, lines, w]) => <Box flexDirection="column" width={w}>{fitItems(els, lines, fits ? needs[i]! : even, act, `board-${st}`)}</Box>)}
     </Box>
   ))
   return (
