@@ -1318,12 +1318,14 @@ function threadWindow(els: Els, o: Observed, off: number, cols: number, act: Act
 /** Summary board: a column needs about 30 characters; columns sit 3 apart. */
 export const BOARD_MIN = 30
 const BOARD_GAP = 3
-// A normal kanban, left to right: to do, in progress, failed, done (2 x 2: Left, Active over Stuck, Done).
+// A kanban, left to right: ongoing (running and to do), failed, done (2 across: Ongoing, Stuck over Done).
 const ORDER: [Summary['tasks'][number]['status'], string, string?][] = [
-  ['remaining', 'Left'], ['active', 'Active', 'suggestion'], ['blocked', 'Stuck', 'error'], ['completed', 'Done', 'success'],
+  ['remaining', 'Ongoing'], ['blocked', 'Stuck', 'error'], ['completed', 'Done', 'success'],
 ]
+/** A task's column: Ongoing holds the running tasks (●) and the ones left (○). */
+const inColumn = (st: string) => (t: Summary['tasks'][number]) => t.status === st || (st === 'remaining' && t.status === 'active')
 /** The dim line under an empty Summary column (Stuck draws its own, with a green ✓). */
-const EMPTY: Record<string, string> = { completed: 'nothing finished yet', active: 'nothing running', remaining: 'nothing left' }
+const EMPTY: Record<string, string> = { completed: 'nothing finished yet', remaining: 'nothing ongoing' }
 
 /** While Haiku runs: a thin line that fills over the usual ~8 s a reply takes, never reaching the end first. */
 function updatingBar({ Text }: Els, c: SummaryCache, cols: number, now: number): JSX.Element {
@@ -1357,22 +1359,22 @@ function summaryView(els: Els, c: SummaryCache, cap: number, act: Acts, cols: nu
   // The bar takes a row of the board's room while it shows.
   const bar = c.isLoading ? updatingBar(els, c, cols, now) : undefined
   if (bar) cap -= 1
-  // Board: 4 columns across when each gets BOARD_MIN, else 2 x 2, else 1; columns in a row share the width.
-  const across = cols >= 4 * BOARD_MIN + 3 * BOARD_GAP ? 4 : cols >= 2 * BOARD_MIN + BOARD_GAP ? 2 : 1
+  // Board: 3 columns across when each gets BOARD_MIN, else 2 (Done below), else 1; columns in a row share the width.
+  const across = cols >= 3 * BOARD_MIN + 2 * BOARD_GAP ? 3 : cols >= 2 * BOARD_MIN + BOARD_GAP ? 2 : 1
   const w = Math.floor((cols - BOARD_GAP * (across - 1)) / across)
   // In a column a name and its plain line each wrap to 2 lines, then cut, so "fix committ…" reads whole; one
   // column has the full width, so a task and its plain line share one row.
   const two = (x: string) => twoLines(x, w - 2).filter((l): l is string => !!l)
   const linesOf = ([st, label, tone]: (typeof ORDER)[number], isTight = false) => {
-    const tasks = s.tasks.filter(t => t.status === st)
-    const mark = <Text color={GLYPH[st]?.[1]}>{GLYPH[st]?.[0]}</Text>
+    const tasks = s.tasks.filter(inColumn(st))
+    const markOf = (t: Summary['tasks'][number]) => <Text color={GLYPH[t.status]?.[1]}>{GLYPH[t.status]?.[0]}</Text>
     // Items, each its lines: the label, then a task (name and plain line), then each blocker.
     return [
       [<Text bold color={tone}>{label} {tasks.length}</Text>],
       ...tasks.map(t => across === 1 || isTight
-        ? [<Text wrap="truncate-end">{mark} {t.name}{across === 1 && <Text dimColor>  {t.eli5}</Text>}</Text>]
+        ? [<Text wrap="truncate-end">{markOf(t)} {t.name}{across === 1 && <Text dimColor>  {t.eli5}</Text>}</Text>]
         : [
-          ...two(t.name).map((l, i) => (i ? <Text>  {l}</Text> : <Text>{mark} {l}</Text>)),
+          ...two(t.name).map((l, i) => (i ? <Text>  {l}</Text> : <Text>{markOf(t)} {l}</Text>)),
           ...two(t.eli5).map(l => <Text dimColor>  {l}</Text>),
         ]),
       ...(st === 'blocked' ? s.blockers.map(x => across === 1 || isTight
@@ -1383,7 +1385,7 @@ function summaryView(els: Els, c: SummaryCache, cap: number, act: Acts, cols: nu
     ]
   }
   // One column: the empty groups share one line ("Stuck: nothing · Left: nothing") to save rows.
-  const empty = across === 1 ? ORDER.filter(([st]) => !s.tasks.some(t => t.status === st)) : []
+  const empty = across === 1 ? ORDER.filter(([st]) => !s.tasks.some(inColumn(st))) : []
   const shown = ORDER.filter(g => !empty.includes(g))
   const shared = [<Text wrap="truncate-end">{empty.map(([, label, tone], i) => <Text>{i ? <Text dimColor>  ·  </Text> : ''}<Text bold color={tone}>{label}:</Text><Text dimColor> nothing</Text></Text>)}</Text>]
   const board = (isTight: boolean) => [

@@ -297,11 +297,11 @@ test('sizes: S is the one row, M the 7 most useful lines of the tab, L twice M',
   await ui.press({ key: 'bottom' })
   expect(screen(await band(), 150)).toEqual(m)
   await ui.press({ key: 'tab-summary' }) // a tab keeps the band compact
-  // M shows the same columns as L, one row per task: head, 4 board rows, work left.
+  // M shows the same columns as L, one row per task: head, 5 board rows, work left.
   const sum = screen(await band(), 150).slice(2)
-  expect(sum).toHaveLength(6) // 6 lines of board; the 7th row is empty
-  expect(sum[1]).toMatch(/^Left 3 +Active 1 +Stuck 1 +Done 2$/)
-  expect(sum[5]).toMatch(/^Work left: /)
+  expect(sum).toHaveLength(7)
+  expect(sum[1]).toMatch(/^Ongoing 4 +Stuck 1 +Done 2$/)
+  expect(sum[6]).toMatch(/^Work left: /)
   await ui.press({ key: 'tab-artifacts' })
   const arts = await rows()
   expect(arts).toHaveLength(7)
@@ -322,7 +322,7 @@ test('sizes: S is the one row, M the 7 most useful lines of the tab, L twice M',
   await short.unmount()
 })
 
-test('Summary board: 4 columns at 150, 2 x 2 at 100, 1 at 60; long lines wrap to 2 in a column; M keeps 7 rows', async ($, on) => {
+test('Summary board: 3 columns at 150, 2 at 100 (Done below), 1 at 60; long lines wrap to 2 in a column; M keeps 7 rows', async ($, on) => {
   engine(on)
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run(whatcha('demo'))
@@ -337,18 +337,18 @@ test('Summary board: 4 columns at 150, 2 x 2 at 100, 1 at 60; long lines wrap to
     return { widths: kids.slice(1, -1).map(r => r.children.map(c => c.props.width)), shown }
   }
   const wide = await board(150)
-  expect(wide.widths).toEqual([[34, 34, 34, 34]])
+  expect(wide.widths).toEqual([[46, 46, 46]])
   // "Waiting on the one-cent receipt fix." is wider than its column: it wraps to a second line, never "fix…".
   expect(wide.shown.join('\n')).toMatch(/Waiting on the one-cent/)
   expect(wide.shown.join('\n')).not.toMatch(/…/)
-  expect((await board(100)).widths).toEqual([[46, 46], [46, 46]])
-  expect((await board(60)).widths).toEqual([[55], [55], [55], [55]])
-  // M: 6 rows, the same 4 columns, as many items as fit.
+  expect((await board(100)).widths).toEqual([[46, 46], [46]])
+  expect((await board(60)).widths).toEqual([[55], [55], [55]])
+  // M: 7 rows, the same 3 columns, as many items as fit.
   await $.command.run(whatcha('compact'))
   const m = await $.ui.mount(BAND(50, 150))
   const rows = screen(bodyOf(await m.drawn()), 145)
-  expect(rows).toHaveLength(6)
-  expect(rows[1]).toMatch(/^Left \d +Active 1 +Stuck 1 +Done 2/)
+  expect(rows).toHaveLength(7)
+  expect(rows[1]).toMatch(/^Ongoing \d +Stuck 1 +Done 2/)
   await m.unmount()
 })
 
@@ -1121,7 +1121,7 @@ test('false stuck 2: a test script that fails to start, fixed by another command
   await ui.unmount()
 })
 
-test('Summary board: every column header shows; an empty one says so in one dim line, in 4, 2 x 2, 1 column and M', async ($, on) => {
+test('Summary board: every column header shows; an empty one says so in one dim line, in 3, 2, 1 column and M', async ($, on) => {
   engine(on) // Haiku: one active task, one left; Done and Stuck are empty
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.prompt.submit({ text: 'fix the login page', wait: false, origin: { kind: 'composer' } } as never)
@@ -1133,21 +1133,25 @@ test('Summary board: every column header shows; an empty one says so in one dim 
     return rows
   }
   const wide = await draw(150)
-  expect(wide[1]).toMatch(/^Left 1 +Active 1 +Stuck 0 +Done 0$/)
-  expect(wide[2]).toMatch(/^○ Write a test +● Fix login +✓ nothing stuck +nothing finished yet$/)
+  console.log(['', 'Summary, 150 columns:', ...wide].join('\n'))
+  // Ongoing holds the running task (●) and the one left (○).
+  expect(wide[1]).toMatch(/^Ongoing 2 +Stuck 0 +Done 0$/)
+  expect(wide[2]).toMatch(/^● Fix login +✓ nothing stuck +nothing finished yet$/)
+  expect(wide.join('\n')).toContain('○ Write a test')
   const two = await draw(100)
-  console.log(['', 'Summary, 150 columns:', ...wide, '', 'Summary, 2 x 2, 100 columns:', ...two].join('\n'))
-  // 2 x 2, a kanban read left to right then down: Left, Active on top, Stuck, Done below.
-  expect(two.filter(l => /^(Left|Stuck) \d/.test(l))).toEqual([expect.stringMatching(/^Left 1 +Active 1$/), expect.stringMatching(/^Stuck 0 +Done 0$/)])
+  console.log(['', 'Summary, 2 across, 100 columns:', ...two].join('\n'))
+  // 2 across, a kanban read left to right then down: Ongoing, Stuck on top, Done below.
+  expect(two.filter(l => /^(Ongoing|Done) \d/.test(l))).toEqual([expect.stringMatching(/^Ongoing 2 +Stuck 0$/), expect.stringMatching(/^Done 0$/)])
   const mid = two.join('\n')
-  for (const x of ['Left 1', 'Active 1', 'Stuck 0', '✓ nothing stuck', 'Done 0', 'nothing finished yet']) expect(mid).toContain(x)
+  for (const x of ['Ongoing 2', 'Stuck 0', '✓ nothing stuck', 'Done 0', 'nothing finished yet']) expect(mid).toContain(x)
   // One column: the empty groups share one line.
   expect(await draw(60)).toContain('Stuck: nothing  ·  Done: nothing')
   await $.command.run(whatcha('compact'))
   const m = await draw(150)
   expect(m.length).toBeLessThanOrEqual(6)
-  expect(m[1]).toMatch(/^Left 1 +Active 1 +Stuck 0 +Done 0$/)
-  expect(m[2]).toMatch(/^○ Write a test +● Fix login +✓ nothing stuck +nothing finished yet$/)
+  expect(m[1]).toMatch(/^Ongoing 2 +Stuck 0 +Done 0$/)
+  expect(m[2]).toMatch(/^● Fix login +✓ nothing stuck +nothing finished yet$/)
+  expect(m.join('\n')).toContain('○ Write a test')
 })
 
 test('Summary board is a kanban: newest first in every column, whatever order Haiku gives; +N more cuts the oldest', async ($, on) => {
@@ -1164,10 +1168,10 @@ test('Summary board is a kanban: newest first in every column, whatever order Ha
   const ui = await $.ui.mount(BAND(50, 150))
   await ui.press({ key: 'tab-summary' })
   const left = screen(bodyOf(await ui.drawn()), 145).slice(1).map(l => l.slice(0, 34).trim())
-  expect(left.slice(0, 3)).toEqual(['Left 8', '○ Step 8', '○ Step 7'])
+  expect(left.slice(0, 3)).toEqual(['Ongoing 8', '○ Step 8', '○ Step 7'])
   await ui.press({ key: 'size-compact' })
   const mRows = screen(bodyOf(await ui.drawn()), 145)
-  expect(mRows.slice(1, -1).map(l => l.slice(0, 34).trim())).toEqual(['Left 8', '○ Step 8', '○ Step 7', '○ Step 6', '+5 more'])
+  expect(mRows.slice(1, -1).map(l => l.slice(0, 34).trim())).toEqual(['Ongoing 8', '○ Step 8', '○ Step 7', '○ Step 6', '+5 more'])
   // A later change moves a task to the top: step 2 is updated now.
   await m.clock.advance(60_000)
   await $.tool.call({ tool: 'TaskUpdate', taskId: '2', status: 'in_progress' } as never)
