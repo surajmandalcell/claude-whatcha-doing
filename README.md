@@ -58,7 +58,7 @@ You keep many Claude Code tabs open, and they often do similar jobs. After a whi
 
 ---
 
-<img src="docs/summary.png" alt="The Summary tab: about 29% done, with Left, Active, Stuck and Done columns" width="720">
+<img src="docs/summary.png" alt="The Summary tab: about 29% done, with Ongoing, Stuck and Done columns" width="720">
 
 **Summary**
 - Haiku writes this board only when you open the tab or click `↻`, never on its own. The answer is kept until the session changes.
