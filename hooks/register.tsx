@@ -1384,7 +1384,7 @@ function summaryView(els: Els, c: SummaryCache, cap: number, act: Acts, cols: nu
       ...(tasks.length ? [] : [[<Text dimColor wrap="truncate-end">{st === 'blocked' && <Text color="success">✓ </Text>}{st === 'blocked' ? 'nothing stuck' : EMPTY[st]}</Text>]]),
     ]
   }
-  // One column: the empty groups share one line ("Stuck: nothing · Left: nothing") to save rows.
+  // One column: the empty groups share one line ("Stuck: nothing · Done: nothing") to save rows.
   const empty = across === 1 ? ORDER.filter(([st]) => !s.tasks.some(inColumn(st))) : []
   const shown = ORDER.filter(g => !empty.includes(g))
   const shared = [<Text wrap="truncate-end">{empty.map(([, label, tone], i) => <Text>{i ? <Text dimColor>  ·  </Text> : ''}<Text bold color={tone}>{label}:</Text><Text dimColor> nothing</Text></Text>)}</Text>]
